@@ -58,3 +58,7 @@ Copyright © 2026 Murat Boy
 Seyir is free software: you can redistribute it and/or modify it under the terms of version 3 of the GNU General Public License (GPL-3.0-only). It is provided without any warranty. The full license text is in [LICENSE](LICENSE).
 
 The bundled Noto Sans font is licensed under the SIL Open Font License 1.1: [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
+
+## Development note
+
+Seyir was developed with the help of AI coding tools. Most of the code, tests, documentation, and packaging scripts were written with AI assistance; design decisions, review, and device testing are my own.

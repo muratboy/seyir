@@ -56,3 +56,7 @@ Copyright © 2026 Murat Boy
 Seyir özgür yazılımdır: GNU Genel Kamu Lisansı'nın 3. sürümünün (GPL-3.0-only) koşulları altında yeniden dağıtabilir ve değiştirebilirsiniz. Program hiçbir garanti olmaksızın sunulur. Lisansın tam metni [LICENSE](LICENSE) dosyasındadır.
 
 Uygulamayla gelen Noto Sans yazı tipi SIL Open Font License 1.1 ile lisanslıdır: [assets/fonts/OFL.txt](assets/fonts/OFL.txt).
+
+## Geliştirme notu
+
+Seyir, yapay zekâ kodlama araçlarının yardımıyla geliştirildi. Kodun, testlerin, belgelerin ve paketleme betiklerinin büyük bölümü bu araçlarla yazıldı; tasarım kararları, inceleme ve cihaz testleri bana ait.
