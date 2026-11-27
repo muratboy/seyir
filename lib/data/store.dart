@@ -15,7 +15,6 @@ import '../logic/time_suggestions.dart';
 import '../services/ai_service.dart';
 import '../services/backup_service.dart';
 import '../services/health_tracker_service.dart';
-import '../services/nl_parser.dart';
 import '../services/notification_service.dart';
 import '../widget_sync.dart';
 import 'db.dart';
@@ -691,75 +690,6 @@ class AppStore extends ChangeNotifier {
     final d = await db;
     await d.delete('settings', where: "key IN ('llm_api_key', 'llm_model', 'llm_custom_endpoint')");
     notifyListeners();
-  }
-
-  /// Kilit ekranı / bildirim kutusundan gelen serbest metni (veya sayaç komutunu) kaydeder.
-  Future<String?> logFromQuickText(String text) async {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) return null;
-
-    final multiResult = NaturalLanguageParser.parseMulti(
-      trimmed,
-      activities: activities.values.toList(),
-      measures: measures,
-      openTodos: todos,
-      defaultMeasureFor: defaultMeasureFor,
-      predictCompletedTodos: predictCompletedTodos,
-    );
-
-    if (multiResult.items.isEmpty) return null;
-
-    // Açıkça gelecek bir zamanı gösteren kayıt öğeleri hızlı kayıtta yapılacak olarak eklenir
-    final itemsToSave = NaturalLanguageParser.convertFutureEntriesToTodos(
-      multiResult.items,
-      activities: activities.values.toList(),
-      measures: measures,
-    );
-
-    // Tek öğeli sayaç komutuysa sayaç başlar
-    if (itemsToSave.length == 1 && itemsToSave.first is EntryParsedItem) {
-      final item = itemsToSave.first as EntryParsedItem;
-      final command = item.timerCommand;
-      if (command != null) {
-        final act = item.activity ?? exactMatch(item.activityName) ?? await addActivity(item.activityName);
-        await startTimer(act.id, mode: command.mode, targetMs: command.targetMs);
-        final emoji = act.emoji != null && act.emoji!.trim().isNotEmpty ? '${act.emoji!.trim()} ' : '';
-        final mins = command.targetMs ~/ 60000;
-        final modeStr = switch (command.mode) {
-          'pomodoro' => 'Pomodoro ($mins dk)',
-          'countdown' => '$mins dk Geri Sayım',
-          _ => strings.value.isTr ? 'Kronometre' : 'Stopwatch',
-        };
-        return strings.value.isTr ? '$emoji${act.name}: $modeStr başlatıldı' : '$emoji${act.name}: $modeStr started';
-      }
-    }
-
-    final batchRes = await saveParsedItems(itemsToSave);
-    final eCount = batchRes.entries.length;
-    final tCount = batchRes.todos.length;
-
-    if (eCount == 0 && tCount == 0) return null;
-
-    if (eCount == 0 && tCount > 0) {
-      return strings.value.isTr ? 'Yapılacaklara eklendi' : 'Added to To-dos';
-    }
-
-    if (eCount == 1 && tCount == 0) {
-      final entry = batchRes.entries.first;
-      final act = activities[entry.activityId];
-      final emoji = act?.emoji != null && act!.emoji!.trim().isNotEmpty ? '${act.emoji!.trim()} ' : '';
-      final amount = amountDetail(entry.measureId, entry.qty);
-      final detail = amount.isEmpty ? '' : ' ($amount)';
-      return strings.value.isTr ? '$emoji${act?.name ?? ""}$detail kaydedildi' : '$emoji${act?.name ?? ""}$detail logged';
-    }
-
-    if (eCount > 0 && tCount > 0) {
-      return strings.value.isTr
-          ? '$eCount kayıt, $tCount yapılacak eklendi'
-          : '$eCount ${eCount == 1 ? "entry" : "entries"}, $tCount ${tCount == 1 ? "to-do" : "to-dos"} added';
-    }
-
-    return strings.value.isTr ? '$eCount kayıt eklendi' : '$eCount entries added';
   }
 
   /// Bildirimdeki hızlı butona tıklandığında ilgili aktiviteye son ölçüsüyle 1 adet kayıt ekler.
@@ -1898,81 +1828,6 @@ class AppStore extends ChangeNotifier {
       if (unit(m.unitId).dim == targetDim) return m;
     }
     return null;
-  }
-
-  /// Ayrıştırılmış öğeleri (kayıtlar ve yapılacaklar) tek bir toplu işlemde (batch) kaydeder.
-  Future<BatchSaveResult> saveParsedItems(
-    List<ParsedItem> items, {
-    String? note,
-    int? overrideMeasureId,
-    bool hasMeasureOverride = false,
-    double? overrideQty,
-    String? draftEmoji,
-  }) async {
-    final entriesToSave = <BatchEntryInput>[];
-    final todosToSave = <BatchTodoInput>[];
-    final createdActivityIds = <int>[];
-
-    for (final item in items) {
-      if (item is EntryParsedItem) {
-        Activity act;
-        if (item.activity != null) {
-          act = item.activity!;
-        } else {
-          final existing = exactMatch(item.activityName);
-          if (existing != null) {
-            act = existing;
-          } else {
-            act = await addActivity(item.activityName, emoji: draftEmoji);
-            if (!createdActivityIds.contains(act.id)) {
-              createdActivityIds.add(act.id);
-            }
-          }
-        }
-        if (draftEmoji != null && draftEmoji.isNotEmpty && (act.emoji == null || act.emoji!.isEmpty)) {
-          act.emoji = draftEmoji;
-          final d = await db;
-          await d.update('activities', {'emoji': draftEmoji}, where: 'id = ?', whereArgs: [act.id]);
-        }
-
-        final defMeasureId = defaultMeasureFor(act.id)?.id;
-        final mId = (hasMeasureOverride || overrideMeasureId != null)
-            ? overrideMeasureId
-            : (item.measure?.id ?? defMeasureId);
-        final q = overrideQty ?? item.quantity;
-
-        entriesToSave.add(
-          BatchEntryInput(
-            activityId: act.id,
-            measureId: mId,
-            qty: q > 0 ? q : 1.0,
-            at: item.at,
-            endAt: item.endAt,
-            note: note,
-          ),
-        );
-      } else if (item is TodoParsedItem) {
-        todosToSave.add(
-          BatchTodoInput(
-            title: item.title,
-            dueDate: item.dueDate,
-            linkedActivityId: item.suggestedActivity?.id,
-            targetAmount: item.suggestedAmount,
-            targetUnit: item.suggestedUnit,
-          ),
-        );
-      }
-    }
-
-    if (entriesToSave.isEmpty && todosToSave.isEmpty) {
-      return BatchSaveResult(entries: const [], todos: const [], achievedGoals: const [], undo: () async {});
-    }
-
-    return saveBatch(
-      entries: entriesToSave,
-      todos: todosToSave,
-      createdActivityIds: createdActivityIds,
-    );
   }
 
   /// Çoklu kayıt ve yapılacakları tek bir SQLite transaction'ında yazar.
@@ -4685,11 +4540,21 @@ class AppStore extends ChangeNotifier {
         where: 'id = ?', whereArgs: [r.id]);
   }
 
+  static const _unitAliases = <String, String>{
+    'sn': 'sn', 'saniye': 'sn', 'second': 'sn', 'seconds': 'sn',
+    'dk': 'dk', 'dakika': 'dk', 'min': 'dk', 'mins': 'dk', 'minute': 'dk', 'minutes': 'dk',
+    'sa': 'sa', 'saat': 'sa', 'h': 'sa', 'hr': 'sa', 'hrs': 'sa', 'hour': 'sa', 'hours': 'sa',
+    'ml': 'ml', 'l': 'l', 'lt': 'l', 'litre': 'l', 'liter': 'l',
+    'mg': 'mg', 'miligram': 'mg', 'milligram': 'mg',
+    'g': 'g', 'gr': 'g', 'gram': 'g', 'kg': 'kg', 'kilo': 'kg',
+    'km': 'km', 'kilometre': 'km', 'metre': 'm', 'kcal': 'kcal',
+  };
+
   /// [text] ile yazılmış birim ("dk", "dakika", "min", "km", kullanıcının kendi birimi); tanınmıyorsa null.
   Unit? _unitNamed(String? text) {
     final t = normalizeTr(text ?? '');
     if (t.isEmpty) return null;
-    final id = NaturalLanguageParser.unitIdForWord(t);
+    final id = _unitAliases[t];
     if (id != null) return unit(id);
     return allUnits
         .where((u) => normalizeTr(u.id) == t || normalizeTr(u.symbol) == t || normalizeTr(u.name) == t)
@@ -5260,63 +5125,31 @@ bool isTargetReached(double current, double target, {double epsilon = 1e-9}) =>
     );
   }
 
-  /// Henüz kaydedilmemiş bir veya birden fazla girdinin (EntryParsedItem veya BatchEntryInput)
-  /// kaydedildiğinde hangi açık yapılacakları tamamlayacağını tahmin eder.
+  /// Henüz kaydedilmemiş girdilerin kaydedildiğinde hangi açık yapılacakları tamamlayacağını tahmin eder.
   /// Gerçek tamamlanma hesabı (todoProgress & contribution) ile birebir aynı kuralları uygular.
-  List<Todo> predictCompletedTodos(Iterable<dynamic> items) {
+  List<Todo> predictCompletedTodos(Iterable<BatchEntryInput> items) {
     if (items.isEmpty) return const [];
     final openLinked = todos.where((t) => t.isLinked && !todoProgress(t).isCompleted).toList();
     if (openLinked.isEmpty) return const [];
 
     final simulatedEntries = <Entry>[];
     for (final it in items) {
-      int? actId;
-      int? measureId;
-      double qty = 1.0;
-      DateTime at = DateTime.now();
-      DateTime? endAt;
+      final actId = it.activityId;
+      if (!activities.containsKey(actId)) continue;
 
-      // EntryParsedItem veya BatchEntryInput nesnelerini destekler
-      try {
-        final dynamic dyn = it;
-        if (dyn.activity != null) {
-          actId = dyn.activity.id;
-        } else if (dyn.activityId != null) {
-          actId = dyn.activityId;
-        }
-        if (dyn.measure != null) {
-          measureId = dyn.measure.id;
-        } else if (dyn.measureId != null) {
-          measureId = dyn.measureId;
-        }
-        if (dyn.quantity != null) {
-          qty = (dyn.quantity as num).toDouble();
-        } else if (dyn.qty != null) {
-          qty = (dyn.qty as num).toDouble();
-        }
-        if (dyn.at != null) {
-          at = dyn.at as DateTime;
-        }
-        if (dyn.endAt != null) {
-          endAt = dyn.endAt as DateTime;
-        }
-      } catch (_) {}
-
-      if (actId == null || !activities.containsKey(actId)) continue;
-
-      final m = measureById(measureId) ?? defaultMeasureFor(actId);
+      final m = measureById(it.measureId) ?? defaultMeasureFor(actId);
       final format = activityFormat(actId);
       final unitId = m?.unitId ?? (format == ActivityFormat.duration ? 'dk' : null);
-      final val = m != null ? m.amount * qty : (format == ActivityFormat.duration ? qty : null);
+      final val = m != null ? m.amount * it.qty : (format == ActivityFormat.duration ? it.qty : null);
 
       simulatedEntries.add(
         Entry(
           id: -999,
           activityId: actId,
-          ts: at.millisecondsSinceEpoch,
-          endTs: endAt?.millisecondsSinceEpoch,
+          ts: it.at.millisecondsSinceEpoch,
+          endTs: it.endAt?.millisecondsSinceEpoch,
           measureId: m?.id,
-          qty: qty,
+          qty: it.qty,
           value: val,
           unitId: unitId,
         ),

@@ -86,7 +86,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the composer preview fits a 360 dp wide phone, with and without the switch', (tester) async {
+  testWidgets('the composer preview fits a 360 dp wide phone in entry and to-do modes', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -99,25 +99,20 @@ void main() {
     await tester.pump();
     final preview = find.byKey(const Key('composer-preview'));
 
-    // The longest sentences: a new activity with a timer, and the switch next to it.
     for (final text in [
-      'ders çalışma için 50 dk pomodoro başlatır mısın',
-      'haftalık toplantı hazırlığı için 45 dk geri sayım',
-      'ders çalışma tut',
+      'ders çalışma',
+      'haftalık toplantı hazırlığı ve uzun aktivite adı denemesi',
     ]) {
       await tester.enterText(find.byType(TextField).last, text);
       await tester.pump();
       expect(preview, findsOneWidget, reason: text);
-      expect(find.text('Kayıt olarak ekle'), findsOneWidget, reason: text);
       expect(tester.takeException(), isNull, reason: text);
+      expect(tester.getSize(preview).width, greaterThan(100));
     }
 
-    await tester.tap(find.text('Kayıt olarak ekle'));
+    await tester.tap(find.byKey(const Key('mode-selector-todo')));
     await tester.pump();
-    expect(find.text('Sayaç başlat'), findsOneWidget);
+    expect(preview, findsOneWidget);
     expect(tester.takeException(), isNull);
-
-    // The whole sentence stays readable: its end says what will happen.
-    expect(tester.getSize(preview).width, greaterThan(100));
   });
 }

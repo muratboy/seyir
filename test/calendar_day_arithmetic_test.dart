@@ -4,10 +4,7 @@ import 'package:takip/data/models.dart';
 import 'package:takip/data/store.dart';
 import 'package:takip/logic/format.dart';
 import 'package:takip/logic/period_stats.dart';
-import 'package:takip/logic/time_parser.dart';
-import 'package:takip/logic/todo_parser.dart';
 import 'package:takip/logic/trend_insights.dart';
-import 'package:takip/services/nl_parser.dart';
 import 'package:takip/ui/activity_page.dart';
 import 'package:takip/ui/components/todo_quick_add_sheet.dart';
 import 'package:takip/ui/components/todo_tile.dart';
@@ -90,123 +87,6 @@ void main() {
       expect(calendarDaysBetween(DateTime(2026, 3, 8), DateTime(2026, 3, 9)), 1);
       expect(calendarDaysBetween(DateTime(2026, 10, 31), DateTime(2026, 11, 1)), 1);
       expect(calendarDaysBetween(DateTime(2026, 11, 1), DateTime(2026, 11, 2)), 1);
-    });
-  });
-
-  group('Metinden tarih okuma (TimeParser & TodoInputParser & NLParser)', () {
-    test('ABD sonbahar geçişinde haftanın günü 6 gün sonraya kaymaz: fatura öde pazartesi', () {
-      final now = DateTime(2026, 10, 27, 14, 0); // Salı
-      final res = TodoInputParser.parse('fatura öde pazartesi', activities: [], measures: [], now: now);
-      expect(res.date, DateTime(2026, 11, 2));
-    });
-
-    test('Avrupa sonbahar geçişinde "haftaya" tam 7 gün sonrasını verir', () {
-      final now = DateTime(2026, 10, 24, 10, 0); // Cumartesi
-      final res = TimeParser.parse('haftaya', direction: TemporalDirection.future, now: now);
-      expect(res.dateTime, DateTime(2026, 10, 31, 12, 0));
-    });
-
-    test('Avrupa sonbahar geçişinde "öbür gün" tam 2 gün sonrasını verir', () {
-      final now = DateTime(2026, 10, 24, 10, 0); // Cumartesi
-      final res = TimeParser.parse('öbür gün', direction: TemporalDirection.future, now: now);
-      expect(res.dateTime, DateTime(2026, 10, 26, 12, 0));
-    });
-
-    test('Avrupa sonbahar geçişinde "evvelsi gün" tam 2 gün öncesini verir', () {
-      final now = DateTime(2026, 10, 26, 10, 0); // Pazartesi
-      final res = TimeParser.parse('evvelsi gün', direction: TemporalDirection.past, now: now);
-      expect(res.dateTime, DateTime(2026, 10, 24, 12, 0));
-    });
-
-    test('Avrupa sonbahar geçişinde "geçen hafta" tam 7 gün öncesini verir', () {
-      final now = DateTime(2026, 10, 26, 10, 0); // Pazartesi
-      final res = TimeParser.parse('geçen hafta', direction: TemporalDirection.past, now: now);
-      expect(res.dateTime, DateTime(2026, 10, 19, 12, 0));
-    });
-
-    test('Avrupa sonbahar geçişinde "hafta sonu" doğru cumartesiyi verir', () {
-      final now = DateTime(2026, 10, 21, 10, 0); // Çarşamba
-      final res = TimeParser.parse('hafta sonu', direction: TemporalDirection.future, now: now);
-      expect(res.dateTime, DateTime(2026, 10, 24, 12, 0));
-    });
-
-    test('Kayıt ayrıştırıcısında "dün" ve "yarın" geçiş günlerinde doğru takvim gününü verir', () {
-      final now1 = DateTime(2026, 10, 25, 14, 0); // Geçiş günü Pazar
-      final resDun = TimeParser.parse('dün 2 kahve', direction: TemporalDirection.past, now: now1);
-      expect(resDun.dateTime, DateTime(2026, 10, 24, 12, 0));
-
-      final now2 = DateTime(2026, 10, 24, 14, 0); // Geçişten önceki gün
-      final resYarin = TimeParser.parse('yarın', direction: TemporalDirection.future, now: now2);
-      expect(resYarin.dateTime, DateTime(2026, 10, 25, 12, 0));
-    });
-
-    test('NaturalLanguageParser.parseMulti geçiş haftasında haftanın gününü doğru tarihler', () {
-      final now = DateTime(2026, 10, 27, 14, 0); // Salı
-      final multi = NaturalLanguageParser.parseMulti('fatura öde pazartesi', activities: [], measures: [], forceTodo: true, now: now);
-      expect(multi.items.isNotEmpty, isTrue);
-      final item = multi.items.first;
-      final d = item is TodoParsedItem ? item.dueDate : (item as EntryParsedItem).at;
-      expect(d, DateTime(2026, 11, 2));
-    });
-
-    test('İlkbahar geçişinde "dün" ifadesi geçiş gününün takvim tarihini verir', () {
-      final nowEurope = DateTime(2026, 3, 30, 10, 0);
-      final resEurope = TimeParser.parse('dün', direction: TemporalDirection.past, now: nowEurope);
-      expect(resEurope.dateTime, DateTime(2026, 3, 29, 12, 0));
-
-      final nowUs = DateTime(2026, 3, 9, 10, 0);
-      final resUs = TimeParser.parse('dün', direction: TemporalDirection.past, now: nowUs);
-      expect(resUs.dateTime, DateTime(2026, 3, 8, 12, 0));
-    });
-
-    test('İlkbahar geçişinde "evvelsi gün" ifadesi iki takvim günü öncesini verir', () {
-      final nowEurope = DateTime(2026, 3, 30, 10, 0);
-      final resEurope = TimeParser.parse('evvelsi gün', direction: TemporalDirection.past, now: nowEurope);
-      expect(resEurope.dateTime, DateTime(2026, 3, 28, 12, 0));
-
-      final nowUs = DateTime(2026, 3, 9, 10, 0);
-      final resUs = TimeParser.parse('evvelsi gün', direction: TemporalDirection.past, now: nowUs);
-      expect(resUs.dateTime, DateTime(2026, 3, 7, 12, 0));
-    });
-
-    test('İlkbahar geçişinde "geçen hafta" ifadesi yedi takvim günü öncesini verir', () {
-      final nowEurope = DateTime(2026, 4, 1, 10, 0);
-      final resEurope = TimeParser.parse('geçen hafta', direction: TemporalDirection.past, now: nowEurope);
-      expect(resEurope.dateTime, DateTime(2026, 3, 25, 12, 0));
-
-      final nowUs = DateTime(2026, 3, 11, 10, 0);
-      final resUs = TimeParser.parse('geçen hafta', direction: TemporalDirection.past, now: nowUs);
-      expect(resUs.dateTime, DateTime(2026, 3, 4, 12, 0));
-    });
-
-    test('İlkbahar geçişinde geçmiş yönde haftanın günü önceki cuma gününü verir', () {
-      final nowEurope = DateTime(2026, 3, 31, 10, 0); // Salı
-      final resEurope = TimeParser.parse('cuma kahve', direction: TemporalDirection.past, now: nowEurope);
-      expect(resEurope.dateTime, DateTime(2026, 3, 27, 12, 0));
-
-      final nowUs = DateTime(2026, 3, 10, 10, 0); // Salı
-      final resUs = TimeParser.parse('cuma kahve', direction: TemporalDirection.past, now: nowUs);
-      expect(resUs.dateTime, DateTime(2026, 3, 6, 12, 0));
-    });
-
-    test('İlkbahar geçişinde geçmiş yönde "hafta sonu" önceki cumartesiyi verir', () {
-      final nowEurope = DateTime(2026, 3, 30, 10, 0); // Pazartesi
-      final resEurope = TimeParser.parse('hafta sonu', direction: TemporalDirection.past, now: nowEurope);
-      expect(resEurope.dateTime, DateTime(2026, 3, 28, 12, 0));
-
-      final nowUs = DateTime(2026, 3, 9, 10, 0); // Pazartesi
-      final resUs = TimeParser.parse('hafta sonu', direction: TemporalDirection.past, now: nowUs);
-      expect(resUs.dateTime, DateTime(2026, 3, 7, 12, 0));
-    });
-
-    test('İlkbahar geçişinde gece yarısından hemen sonra örtük dünkü saat geçiş gününü verir', () {
-      final nowEurope = DateTime(2026, 3, 30, 0, 30);
-      final resEurope = TimeParser.parse('23:30 kahve', direction: TemporalDirection.past, now: nowEurope);
-      expect(resEurope.dateTime, DateTime(2026, 3, 29, 23, 30));
-
-      final nowUs = DateTime(2026, 3, 9, 0, 30);
-      final resUs = TimeParser.parse('23:30 kahve', direction: TemporalDirection.past, now: nowUs);
-      expect(resUs.dateTime, DateTime(2026, 3, 8, 23, 30));
     });
   });
 

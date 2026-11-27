@@ -7,7 +7,6 @@ import 'package:home_widget/home_widget.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'data/store.dart';
-import 'services/notification_service.dart';
 import 'services/store_sync.dart';
 
 const widgetProviderName = 'dev.takip.takip.TakipWidgetProvider';
@@ -128,15 +127,6 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
       await store.setThemeMode(ThemeMode.system);
     }
     StoreSync.notifyChanged();
-  } else if (uri.host == 'quick_text') {
-    final text = uri.queryParameters['text'] ?? '';
-    if (text.trim().isNotEmpty) {
-      final msg = await store.logFromQuickText(text.trim());
-      if (store.persistentQuickLogEnabled && msg != null) {
-        await NotificationService.updatePersistentQuickLogNotification(store, lastLogMessage: msg);
-      }
-      StoreSync.notifyChanged();
-    }
   }
   await WidgetSync.push();
 }

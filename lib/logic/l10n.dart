@@ -29,15 +29,12 @@ class AppStrings {
 
   /// Hiç aktivite yokken giriş kutusunun üstünde gösterilen, dokununca kutuya yazılan örnekler.
   List<String> get composerExamples =>
-      isTr ? const ['2 bardak su', '30 dk koşu', 'pomodoro ders'] : const ['Coffee', '30 min run', 'pomodoro study'];
+      isTr ? const ['Su', 'Kahve', 'Yürüyüş', 'Kitap okuma'] : const ['Water', 'Coffee', 'Walk', 'Reading'];
 
   // Composer preview: what the submit button is about to do
   String get startTimerAction => isTr ? 'Sayacı Başlat' : 'Start Timer';
-  String get previewAsEntry => isTr ? 'Kayıt olarak ekle' : 'Add as entry';
-  String get previewAsTimer => isTr ? 'Sayaç başlat' : 'Start timer';
   String get newActivityMark => isTr ? 'yeni aktivite' : 'new activity';
   String get timerNoteTitle => isTr ? 'Sayaç Notu' : 'Timer Note';
-  String get addNewAction => isTr ? 'Yeni Olarak Ekle' : 'Add as New';
   String get selectMeasure => isTr ? 'Ölçü / Miktar Seçeneği' : 'Measure / Option';
   String get quantity => isTr ? 'Miktar' : 'Quantity';
   String get noteHint => isTr ? 'Not (isteğe bağlı)...' : 'Note (optional)...';
@@ -243,14 +240,11 @@ class AppStrings {
   String get persistentQuickLogTitle =>
       isTr ? 'Kilit Ekranı Hızlı Kayıt Bildirimi' : 'Lock Screen Quick Log Notification';
   String get persistentQuickLogSubtitle => isTr
-      ? 'Kilit ekranında ve bildirim panelinde sürekli durur; uygulamayı açmadan yazarak veya tek dokunuşla kaydetmenizi sağlar'
-      : 'Stays on lock screen and notification shade; log by typing or one-tap without opening the app';
+      ? 'Kilit ekranında ve bildirim panelinde sürekli durur; uygulamayı açmadan tek dokunuşla kaydetmenizi sağlar'
+      : 'Stays on lock screen and notification shade; one-tap logging without opening the app';
   String get quickLogNotificationTitle => isTr ? 'Seyir — Hızlı Kayıt' : 'Seyir — Quick Log';
   String get quickLogNotificationBodyEmpty =>
-      isTr ? 'Yazarak veya düğmeye dokunarak kaydet' : 'Log by typing or tapping a button';
-  String get quickLogActionType => isTr ? '✍️ Yaz' : '✍️ Type';
-  String get quickLogInputLabel =>
-      isTr ? 'Ne yaptın? (örn: 2 bardak su, koşu)' : 'What did you do? (e.g. 2 glasses water)';
+      isTr ? 'Kaydetmek için bir düğmeye dokun' : 'Tap a button to log';
 }
 
 final strings = ValueNotifier<AppStrings>(const AppStrings(AppLanguage.tr));

@@ -153,12 +153,7 @@ class NotificationService {
       }
     } else if (isQuickLog) {
       String? logMsg;
-      if (actionId == 'quick_log_input') {
-        final text = response.input;
-        if (text != null && text.trim().isNotEmpty) {
-          logMsg = await store.logFromQuickText(text.trim());
-        }
-      } else if (actionId.startsWith('quick_log_item_')) {
+      if (actionId.startsWith('quick_log_item_')) {
         final itemId = int.tryParse(actionId.replaceFirst('quick_log_item_', ''));
         if (itemId != null) {
           final res = await store.tapQuickItem(itemId);
@@ -735,24 +730,9 @@ class NotificationService {
           ? (_tr ? 'Son: $lastLogMessage' : 'Last: $lastLogMessage')
           : s.quickLogNotificationBodyEmpty;
 
-      // Hızlı aksiyon düğmeleri (En fazla 2 düğme + 1 RemoteInput = toplam 3)
-      final quickActions = <AndroidNotificationAction>[
-        AndroidNotificationAction(
-          'quick_log_input',
-          s.quickLogActionType,
-          inputs: [
-            AndroidNotificationActionInput(
-              label: s.quickLogInputLabel,
-              allowFreeFormInput: true,
-            ),
-          ],
-          showsUserInterface: false,
-          cancelNotification: false,
-        ),
-      ];
-
-      // Kısayollardan veya sık yapılan aktivitelerden ilk 2 tanesini buton yap
-      final items = store.quickItems.where((i) => !i.isTodo).take(2).toList();
+      // Kısayollardan veya sık yapılan aktivitelerden en fazla 3 tanesini tek dokunuşluk buton yap
+      final quickActions = <AndroidNotificationAction>[];
+      final items = store.quickItems.where((i) => !i.isTodo).take(3).toList();
       if (items.isNotEmpty) {
         for (final item in items) {
           final act = store.activity(item.activityId);
@@ -767,7 +747,7 @@ class NotificationService {
           );
         }
       } else {
-        final topActs = store.timeBasedSuggestions(limit: 2);
+        final topActs = store.timeBasedSuggestions(limit: 3);
         for (final act in topActs) {
           final emoji = act.emoji != null && act.emoji!.trim().isNotEmpty ? '${act.emoji!.trim()} ' : '';
           quickActions.add(

@@ -1,29 +1,25 @@
 import 'package:flutter/material.dart';
-import '../data/store.dart';
 import '../logic/l10n.dart';
-import '../services/nl_parser.dart';
 import '../services/voice_service.dart';
-import '../logic/format.dart';
 import 'app_font.dart';
 
+/// Ses tanıma ile metin yazdıran alt pencere. Metin ayrıştırılmaz; onaylandığında olduğu gibi kutuya aktarılır.
 Future<void> showVoiceInputDialog(
   BuildContext context, {
-  required void Function(NlParseResult result) onConfirmed,
-  void Function(String complexText)? onComplexInput,
+  required void Function(String text) onConfirmed,
 }) async {
   await showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _VoiceInputModal(onConfirmed: onConfirmed, onComplexInput: onComplexInput),
+    builder: (ctx) => _VoiceInputModal(onConfirmed: onConfirmed),
   );
 }
 
 class _VoiceInputModal extends StatefulWidget {
-  final void Function(NlParseResult result) onConfirmed;
-  final void Function(String complexText)? onComplexInput;
+  final void Function(String text) onConfirmed;
 
-  const _VoiceInputModal({required this.onConfirmed, this.onComplexInput});
+  const _VoiceInputModal({required this.onConfirmed});
 
   @override
   State<_VoiceInputModal> createState() => _VoiceInputModalState();
@@ -33,25 +29,7 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
   bool _isListening = false;
   String _spokenText = '';
   final TextEditingController _textController = TextEditingController();
-  NlParseResult? _parsedResult;
   late AnimationController _animController;
-
-  // Dile göre örnek cümleler.
-  List<String> get _quickSamples => strings.value.isTr
-      ? const [
-          '2 kupa filtre kahve',
-          '1.5 litre su içtim',
-          'ders çalışma kronometre başlat',
-          'kitap okuma 25 dakika pomodoro',
-          '1 porsiyon meyve',
-        ]
-      : const [
-          '2 cups of coffee',
-          'reading 30 min',
-          'study stopwatch',
-          'pomodoro 25 min reading',
-          'countdown 10 min tea',
-        ];
 
   @override
   void initState() {
@@ -77,7 +55,6 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
       _isListening = true;
       _spokenText = '';
       _textController.clear();
-      _parsedResult = null;
     });
 
     final success = await VoiceService.startListening(
@@ -89,7 +66,6 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
           _textController.selection = TextSelection.fromPosition(
             TextPosition(offset: text.length),
           );
-          _parseText(text);
         });
       },
       onListeningChanged: (listening) {
@@ -103,59 +79,12 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
     }
   }
 
-  void _parseText(String text) {
-    if (text.trim().isEmpty) {
-      setState(() => _parsedResult = null);
-      return;
-    }
-    final res = NaturalLanguageParser.parse(
-      text,
-      activities: store.activities.values.toList(),
-      measures: store.measures,
-      defaultMeasureFor: store.defaultMeasureFor,
-    );
-    setState(() {
-      _parsedResult = res;
-    });
-  }
-
-  void _selectSample(String sample) {
-    setState(() {
-      _spokenText = sample;
-      _textController.text = sample;
-      _textController.selection = TextSelection.fromPosition(
-        TextPosition(offset: sample.length),
-      );
-      _parseText(sample);
-      _isListening = false;
-    });
-    VoiceService.stop();
-  }
-
   void _confirmAndApply() {
-    if (_parsedResult == null) return;
+    final trimmed = _spokenText.trim();
+    if (trimmed.isEmpty) return;
+    VoiceService.stop();
     Navigator.of(context).pop();
-
-    final multi = NaturalLanguageParser.parseMulti(
-      _spokenText,
-      activities: store.activities.values.toList(),
-      measures: store.measures,
-      openTodos: store.todos,
-      defaultMeasureFor: store.defaultMeasureFor,
-      predictCompletedTodos: store.predictCompletedTodos,
-    );
-    final isComplex = multi.items.length > 1 ||
-        multi.isTodoMode ||
-        (multi.entryItems.isNotEmpty &&
-            (multi.entryItems[0].hasExplicitDate ||
-                multi.entryItems[0].hasExplicitTime ||
-                multi.entryItems[0].isExplicitFuture));
-
-    if (isComplex && widget.onComplexInput != null) {
-      widget.onComplexInput!(_spokenText);
-    } else {
-      widget.onConfirmed(_parsedResult!);
-    }
+    widget.onConfirmed(trimmed);
   }
 
   @override
@@ -179,7 +108,6 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Drag handle
           Center(
             child: Container(
               width: 40,
@@ -192,13 +120,12 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
           ),
           const SizedBox(height: 16),
 
-          // Header
           Row(
             children: [
               Icon(Icons.mic, color: scheme.primary, size: 24),
               const SizedBox(width: 8),
               Text(
-                s.isTr ? 'Sesli / Akıllı Komut' : 'Voice / Smart Command',
+                s.isTr ? 'Sesle Yaz' : 'Voice Input',
                 style: const TextStyle(fontSize: AppFont.title, fontWeight: FontWeight.bold),
               ),
               const Spacer(),
@@ -210,7 +137,6 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
           ),
           const SizedBox(height: 12),
 
-          // Microphone animation circle
           Center(
             child: AnimatedBuilder(
               animation: _animController,
@@ -233,9 +159,7 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
                       height: 88,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: _isListening
-                            ? scheme.primaryContainer
-                            : scheme.surfaceContainerHighest,
+                        color: _isListening ? scheme.primaryContainer : scheme.surfaceContainerHighest,
                         border: Border.all(
                           color: _isListening ? scheme.primary : Colors.transparent,
                           width: 3,
@@ -246,7 +170,7 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
                                   color: scheme.primary.withValues(alpha: 0.3),
                                   blurRadius: 18,
                                   spreadRadius: 2,
-                                )
+                                ),
                               ]
                             : null,
                       ),
@@ -263,7 +187,6 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
           ),
           const SizedBox(height: 12),
 
-          // Status subtitle
           Center(
             child: Text(
               _isListening
@@ -278,7 +201,6 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
           ),
           const SizedBox(height: 16),
 
-          // Spoken / edited text input
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             decoration: BoxDecoration(
@@ -300,16 +222,16 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
                 Expanded(
                   child: TextField(
                     controller: _textController,
+                    textInputAction: TextInputAction.done,
                     decoration: InputDecoration(
                       border: InputBorder.none,
-                      hintText: s.isTr ? 'Konuşun ya da komutu buraya yazın/düzeltin...' : 'Speak or type/edit command here...',
+                      filled: false,
+                      hintText: s.isTr ? 'Konuşun ya da metni düzeltin...' : 'Speak or edit text...',
                       hintStyle: TextStyle(fontSize: AppFont.body, color: scheme.outline),
                     ),
                     style: const TextStyle(fontSize: AppFont.body, fontWeight: FontWeight.w600),
-                    onChanged: (text) {
-                      _spokenText = text;
-                      _parseText(text);
-                    },
+                    onChanged: (text) => setState(() => _spokenText = text),
+                    onSubmitted: (_) => _confirmAndApply(),
                   ),
                 ),
                 if (_spokenText.isNotEmpty)
@@ -318,117 +240,28 @@ class _VoiceInputModalState extends State<_VoiceInputModal> with SingleTickerPro
                     visualDensity: VisualDensity.compact,
                     onPressed: () {
                       _textController.clear();
-                      setState(() {
-                        _spokenText = '';
-                        _parsedResult = null;
-                      });
+                      setState(() => _spokenText = '');
                     },
                   ),
               ],
             ),
           ),
 
-          // Parsed result preview card
-          if (_parsedResult != null) ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: scheme.primaryContainer.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: scheme.primary.withValues(alpha: 0.5)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.auto_awesome, color: scheme.primary, size: 18),
-                      const SizedBox(width: 6),
-                      Text(
-                        s.isTr ? 'Akıllı Ayrıştırma Sonucu' : 'Smart Parse Result',
-                        style: TextStyle(
-                          fontSize: AppFont.small,
-                          fontWeight: FontWeight.bold,
-                          color: scheme.primary,
-                        ),
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: scheme.primary.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${fmtPercent((_parsedResult!.confidence * 100).round())} ${strings.value.isTr ? "Eşleşme" : "match"}',
-                          style: TextStyle(fontSize: AppFont.micro, color: scheme.primary, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _parsedResult!.summaryIn(isTr: strings.value.isTr),
-                    style: const TextStyle(fontSize: AppFont.subtitle, fontWeight: FontWeight.bold),
-                  ),
-                  if (_parsedResult!.matchedMeasure != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        '${strings.value.isTr ? "Ölçü" : "Measure"}: ${store.measureLabel(_parsedResult!.matchedMeasure!)}',
-                        style: TextStyle(fontSize: AppFont.caption, color: scheme.outline),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
+          if (_spokenText.trim().isNotEmpty) ...[
+            const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: _confirmAndApply,
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
-              icon: Icon(
-                _parsedResult!.actionType == NlActionType.startStopwatch ||
-                        _parsedResult!.actionType == NlActionType.startPomodoro
-                    ? Icons.play_arrow
-                    : Icons.check,
-              ),
+              icon: const Icon(Icons.check_rounded),
               label: Text(
-                _parsedResult!.actionType == NlActionType.startStopwatch
-                    ? (s.isTr ? 'Kronometreyi Başlat' : 'Start Stopwatch')
-                    : _parsedResult!.actionType == NlActionType.startPomodoro
-                        ? (s.isTr ? 'Pomodoro Başlat' : 'Start Pomodoro')
-                        : (s.isTr ? 'Onayla ve Kaydet' : 'Confirm and Log'),
+                s.isTr ? 'Kutuya Yaz' : 'Use Text',
                 style: const TextStyle(fontSize: AppFont.subtitle, fontWeight: FontWeight.bold),
               ),
             ),
           ],
-
-          // Quick samples for easy testing (especially on emulator or noisy environments)
-          const SizedBox(height: 16),
-          Text(
-            s.isTr ? 'Hızlı Komut Örnekleri (Dokun ve Dene):' : 'Quick Samples (Tap to Try):',
-            style: TextStyle(fontSize: AppFont.caption, fontWeight: FontWeight.w600, color: scheme.outline),
-          ),
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final sample in _quickSamples)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ActionChip(
-                      label: Text(sample, style: const TextStyle(fontSize: AppFont.caption)),
-                      onPressed: () => _selectSample(sample),
-                    ),
-                  ),
-              ],
-            ),
-          ),
         ],
       ),
     );

@@ -41,53 +41,18 @@ void main() {
       expect(todayEntries.any((e) => e.activityId == act.id), isTrue);
     });
 
-    test('logFromQuickText parses entry text and creates record', () async {
-      await store.load();
-      final act = await store.addActivity(
-        'Kitap',
-        emoji: '📚',
-        color: 0xFF4CAF50,
-      );
-
-      final msg = await store.logFromQuickText('25 dk Kitap');
-      expect(msg, isNotNull);
-      expect(msg, contains('Kitap'));
-      expect(msg, contains('kaydedildi'));
-
-      final entry = store.entries.firstWhere((e) => e.activityId == act.id);
-      expect(entry.value, equals(25));
-    });
-
-    test('logFromQuickText parses timer command and starts active timer', () async {
-      await store.load();
-      await store.addActivity(
-        'Meditasyon',
-        emoji: '🧘',
-        color: 0xFF9C27B0,
-      );
-
-      final msg = await store.logFromQuickText('10 dk geri sayım Meditasyon');
-      expect(msg, isNotNull);
-      expect(msg, contains('başlatıldı'));
-
-      // Check active timer
-      expect(store.activeTimers.any((t) => t.isCountdown && t.targetMs == 10 * 60 * 1000), isTrue);
-    });
-
     test('AppStrings provides accurate translations in TR and EN', () {
       final tr = const AppStrings(AppLanguage.tr);
       expect(tr.persistentQuickLogTitle, equals('Kilit Ekranı Hızlı Kayıt Bildirimi'));
       expect(tr.persistentQuickLogSubtitle, contains('bildirim panelinde'));
       expect(tr.quickLogNotificationTitle, equals('Seyir — Hızlı Kayıt'));
-      expect(tr.quickLogActionType, equals('✍️ Yaz'));
-      expect(tr.quickLogInputLabel, contains('Ne yaptın?'));
+      expect(tr.quickLogNotificationBodyEmpty, contains('dokun'));
 
       final en = const AppStrings(AppLanguage.en);
       expect(en.persistentQuickLogTitle, equals('Lock Screen Quick Log Notification'));
       expect(en.persistentQuickLogSubtitle, contains('lock screen'));
       expect(en.quickLogNotificationTitle, equals('Seyir — Quick Log'));
-      expect(en.quickLogActionType, equals('✍️ Type'));
-      expect(en.quickLogInputLabel, contains('What did you do?'));
+      expect(en.quickLogNotificationBodyEmpty, contains('Tap'));
     });
   });
 }

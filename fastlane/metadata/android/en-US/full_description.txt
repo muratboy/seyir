@@ -1,10 +1,10 @@
-Seyir is an offline tracker for your daily activities, habits and goals. Just write down what you did, such as "30 min run" or "2 bardak su" (2 glasses of water): the app works out what it means and shows you what will be saved before you save it.
+Seyir is an offline tracker for your daily activities, habits and goals. Log in seconds with one-tap shortcuts or by picking an activity and its amount; the app shows you what will be saved before you save it.
 
 Goals, habits, to-dos and roadmap steps that are linked to an activity move forward on their own as you log it, so you can always see how far you have come and what is next.
 
 Journal
-• Free-text logging in Turkish or English with a live preview
-• Voice input, stopwatch, countdown and pomodoro
+• One-tap shortcuts, routines and quick logging with a live preview
+• Voice dictation, stopwatch, countdown and pomodoro
 • The day's timeline, sleep and step tracking
 
 To-dos

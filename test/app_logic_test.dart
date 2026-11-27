@@ -6,7 +6,6 @@ import 'package:takip/data/store.dart';
 import 'package:takip/logic/format.dart';
 import 'package:takip/logic/l10n.dart';
 import 'package:takip/logic/text_match.dart';
-import 'package:takip/services/nl_parser.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -410,71 +409,6 @@ void main() {
         createdAt: DateTime.now().millisecondsSinceEpoch,
       );
       expect(actDefault.categoryDef.id, equals('other'));
-    });
-  });
-
-  group('Natural Language Parser Tests (Sesli / Akıllı Giriş)', () {
-    final activities = [
-      Activity(id: 1, name: 'Çay', createdAt: 0),
-      Activity(id: 2, name: 'Filtre Kahve', createdAt: 0),
-      Activity(id: 3, name: 'Su', createdAt: 0),
-      Activity(id: 4, name: 'Ders Çalışma', createdAt: 0),
-      Activity(id: 5, name: 'Koşu', createdAt: 0),
-    ];
-
-    final measures = [
-      Measure(id: 1, name: 'Çay Bardağı', unitId: 'ml', amount: 100),
-      Measure(id: 2, name: 'Kupa', unitId: 'ml', amount: 250),
-      Measure(id: 3, name: 'Litre', unitId: 'l', amount: 1.0),
-      Measure(id: 4, name: 'Adet', unitId: 'count', amount: 1.0),
-    ];
-
-    test('Parses quantity with digits and measure', () {
-      final res = NaturalLanguageParser.parse(
-        '2 kupa filtre kahve',
-        activities: activities,
-        measures: measures,
-      );
-
-      expect(res.matchedActivity?.id, equals(2));
-      expect(res.quantity, equals(2.0));
-      expect(res.matchedMeasure?.name, equals('Kupa'));
-      expect(res.actionType, equals(NlActionType.addEntry));
-    });
-
-    test('Parses Turkish words like "bir buçuk litre su"', () {
-      final res = NaturalLanguageParser.parse(
-        'bir buçuk litre su içtim',
-        activities: activities,
-        measures: measures,
-      );
-
-      expect(res.matchedActivity?.id, equals(3));
-      expect(res.quantity, equals(1.5));
-      expect(res.matchedMeasure?.name, equals('Litre'));
-      expect(res.actionType, equals(NlActionType.addEntry));
-    });
-
-    test('Parses stopwatch command for Ders Çalışma', () {
-      final res = NaturalLanguageParser.parse(
-        'ders çalışma kronometre başlat',
-        activities: activities,
-        measures: measures,
-      );
-
-      expect(res.matchedActivity?.id, equals(4));
-      expect(res.actionType, equals(NlActionType.startStopwatch));
-    });
-
-    test('Parses pomodoro command with time', () {
-      final res = NaturalLanguageParser.parse(
-        'kitap okuma için 25 dakika pomodoro',
-        activities: activities,
-        measures: measures,
-      );
-
-      expect(res.actionType, equals(NlActionType.startPomodoro));
-      expect(res.targetMinutes, equals(25));
     });
   });
 
@@ -1089,31 +1023,6 @@ void main() {
     });
 
     group('Code Review Priority Hardening Tests', () {
-      test('NaturalLanguageParser handles empty measures without StateError', () {
-        final res = NaturalLanguageParser.parse(
-          '2 bardak su',
-          activities: [Activity(id: 1, name: 'Su', createdAt: 0)],
-          measures: [],
-        );
-        expect(res.matchedMeasure, isNull);
-        expect(res.activityName, equals('Su'));
-        expect(res.quantity, equals(2.0));
-      });
-
-      test('NaturalLanguageParser does not pick arbitrary fallback measure when keyword is unmatched', () {
-        final measures = [
-          Measure(id: 1, name: 'Saat', unitId: 'sa', amount: 1),
-          Measure(id: 2, name: 'Kilometre', unitId: 'km', amount: 1),
-        ];
-        final res = NaturalLanguageParser.parse(
-          '2 bardak su',
-          activities: [Activity(id: 1, name: 'Su', createdAt: 0)],
-          measures: measures,
-        );
-        // "bardak" is not in measures, so it must return null instead of falling back to "Saat"
-        expect(res.matchedMeasure, isNull);
-      });
-
       test('fmtDaysLeft supports both Turkish and English', () {
         expect(fmtDaysLeft(5, isTr: true), equals('5 gün kaldı'));
         expect(fmtDaysLeft(5, isTr: false), equals('5 days left'));

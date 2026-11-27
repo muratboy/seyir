@@ -7,13 +7,10 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -21,7 +18,6 @@ import org.json.JSONObject
 
 class QuickRecordActivity : Activity() {
 
-    private lateinit var inputEdit: EditText
     private var isTr = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,9 +41,6 @@ class QuickRecordActivity : Activity() {
         val card = findViewById<View>(R.id.quick_record_card)
         val closeBtn = findViewById<View>(R.id.quick_close_btn)
         val openAppBtn = findViewById<View>(R.id.quick_open_app_btn)
-        val micBtn = findViewById<View>(R.id.quick_mic_btn)
-        val sendBtn = findViewById<View>(R.id.quick_send_btn)
-        inputEdit = findViewById(R.id.quick_input_text)
 
         val prefs = getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
         val payloadStr = prefs.getString("payload", null)
@@ -59,9 +52,7 @@ class QuickRecordActivity : Activity() {
         }
 
         findViewById<TextView>(R.id.quick_record_title)?.text = if (isTr) "Seyir • Hızlı Kayıt" else "Seyir • Quick Log"
-        findViewById<TextView>(R.id.quick_record_desc)?.text = if (isTr) "Ne yaptığını serbestçe yaz veya önerilere dokun" else "Type what you did, or tap a suggestion"
-        inputEdit.hint = if (isTr) "Örn: 2 kupa kahve, 30 dk yürüyüş..." else "e.g. 2 cups of coffee, 30 min walk…"
-        findViewById<TextView>(R.id.quick_send_btn)?.text = if (isTr) "Kaydet" else "Save"
+        findViewById<TextView>(R.id.quick_record_desc)?.text = if (isTr) "Kaydetmek için bir öneriye dokun" else "Tap a suggestion to log right away"
         findViewById<TextView>(R.id.quick_suggestions_label)?.text = if (isTr) "Öneriler & Alışkanlıklar" else "Suggestions & habits"
         findViewById<TextView>(R.id.quick_open_app_btn)?.text = if (isTr) "Seyir uygulamasını aç ↗" else "Open Seyir ↗"
 
@@ -81,23 +72,6 @@ class QuickRecordActivity : Activity() {
             finish()
         }
 
-        sendBtn.setOnClickListener {
-            submitText(inputEdit.text.toString())
-        }
-
-        inputEdit.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                submitText(inputEdit.text.toString())
-                true
-            } else {
-                false
-            }
-        }
-
-        micBtn.setOnClickListener {
-            startVoiceInput()
-        }
-
         loadSuggestionChips()
     }
 
@@ -105,6 +79,7 @@ class QuickRecordActivity : Activity() {
         val container = findViewById<LinearLayout>(R.id.quick_chips_container)
         val label = findViewById<View>(R.id.quick_suggestions_label)
         val scroll = findViewById<View>(R.id.quick_chips_scroll)
+        val desc = findViewById<TextView>(R.id.quick_record_desc)
 
         val prefs = getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
         val payloadStr = prefs.getString("payload", null)
@@ -112,6 +87,7 @@ class QuickRecordActivity : Activity() {
         if (payloadStr == null) {
             label.visibility = View.GONE
             scroll.visibility = View.GONE
+            desc?.text = if (isTr) "Uygulamadan sık yapılanları ekleyebilirsiniz." else "Add shortcuts from the app."
             return
         }
 
@@ -121,6 +97,7 @@ class QuickRecordActivity : Activity() {
             if (items == null || items.length() == 0) {
                 label.visibility = View.GONE
                 scroll.visibility = View.GONE
+                desc?.text = if (isTr) "Uygulamadan sık yapılanları ekleyebilirsiniz." else "Add shortcuts from the app."
                 return
             }
 
@@ -132,7 +109,6 @@ class QuickRecordActivity : Activity() {
                 val id = item.getInt("id")
                 val title = item.getString("t")
                 val sub = item.optString("s", "")
-                val actId = item.optInt("actId", if (id < 0) -id else 0)
 
                 val chip = TextView(this).apply {
                     val labelText = if (sub.isNotEmpty()) "$title ($sub)" else title
@@ -173,51 +149,11 @@ class QuickRecordActivity : Activity() {
         }
     }
 
-    private fun submitText(rawText: String) {
-        val text = rawText.trim()
-        if (text.isEmpty()) return
-
-        val uri = Uri.parse("takip://quick_text?text=" + Uri.encode(text))
-        sendBackgroundBroadcast(uri)
-
-        Toast.makeText(this, if (isTr) "✓ Kaydedildi: $text" else "✓ Logged: $text", Toast.LENGTH_SHORT).show()
-        finish()
-    }
-
     private fun sendBackgroundBroadcast(uri: Uri) {
         val intent = Intent(this, es.antonborri.home_widget.HomeWidgetBackgroundReceiver::class.java).apply {
             action = "es.antonborri.home_widget.action.BACKGROUND"
             data = uri
         }
         sendBroadcast(intent)
-    }
-
-    private fun startVoiceInput() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (isTr) "tr-TR" else "en-US")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, if (isTr) "Ne yaptın? Konuşun..." else "What did you do? Speak...")
-        }
-        try {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, 2001)
-        } catch (e: Exception) {
-            Toast.makeText(this, if (isTr) "Ses tanıma bu cihazda desteklenmiyor" else "Speech recognition isn't supported on this device", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        @Suppress("DEPRECATION")
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 2001 && resultCode == RESULT_OK && data != null) {
-            val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            val text = matches?.firstOrNull()?.trim()
-            if (!text.isNullOrEmpty()) {
-                inputEdit.setText(text)
-                inputEdit.setSelection(text.length)
-                inputEdit.requestFocus()
-            }
-        }
     }
 }

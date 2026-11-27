@@ -6,8 +6,6 @@ import 'package:intl/intl.dart';
 import 'package:takip/data/models.dart';
 import 'package:takip/data/store.dart';
 import 'package:takip/logic/activity_format_analysis.dart';
-import 'package:takip/logic/todo_parser.dart';
-import 'package:takip/services/nl_parser.dart';
 
 import 'support/real_db.dart';
 
@@ -17,56 +15,6 @@ void main() {
   setUpAll(() async {
     await initializeDateFormatting('tr_TR');
     await initializeDateFormatting('en_US');
-  });
-
-  group('TodoInputParser Tests', () {
-    test('parses date words and detects weekday: if weekday is today, selects today', () {
-      final now = DateTime(2026, 10, 27, 14, 0); // Salı (Tuesday = 2)
-
-      // Salı bugünse bugün olmalı
-      final rToday = TodoInputParser.parse('30 dk koşu salı', activities: [], measures: [], now: now);
-      expect(rToday.date, DateTime(2026, 10, 27));
-      expect(rToday.cleanTitle, '30 dk koşu');
-
-      // Çarşamba (yarın)
-      final rTomorrow = TodoInputParser.parse('kitap oku çarşamba', activities: [], measures: [], now: now);
-      expect(rTomorrow.date, DateTime(2026, 10, 28));
-      expect(rTomorrow.cleanTitle, 'kitap oku');
-
-      // Pazartesi (gelecek hafta)
-      final rNextMon = TodoInputParser.parse('fatura öde pazartesi', activities: [], measures: [], now: now);
-      expect(rNextMon.date, DateTime(2026, 11, 2)); // 6 gün sonra
-      expect(rNextMon.cleanTitle, 'fatura öde');
-
-      // yarın, öbür gün, haftaya, hafta sonu
-      final rYarin = TodoInputParser.parse('ilaç al yarın', activities: [], measures: [], now: now);
-      expect(rYarin.date, DateTime(2026, 10, 28));
-
-      final rObur = TodoInputParser.parse('öbür gün raporu bitir', activities: [], measures: [], now: now);
-      expect(rObur.date, DateTime(2026, 10, 29));
-      expect(rObur.cleanTitle, 'raporu bitir');
-
-      final rHaftaya = TodoInputParser.parse('haftaya check-up', activities: [], measures: [], now: now);
-      expect(rHaftaya.date, DateTime(2026, 11, 3));
-
-      final rHaftasonu = TodoInputParser.parse('bisiklet sür hafta sonu', activities: [], measures: [], now: now);
-      expect(rHaftasonu.date, DateTime(2026, 10, 31)); // Önümüzdeki Cumartesi
-
-      // İngilizce kelimeler
-      final rEng = TodoInputParser.parse('call doctor tomorrow', activities: [], measures: [], now: now);
-      expect(rEng.date, DateTime(2026, 10, 28));
-      expect(rEng.cleanTitle, 'call doctor');
-    });
-
-    test('extracts activity and target amount when matching natural language', () {
-      final act = Activity(id: 1, name: 'Yürüyüş', emoji: '🚶', createdAt: 0);
-      final m = Measure(id: 1, name: 'Dakika', unitId: 'dk', amount: 1, sort: 0);
-
-      final r = TodoInputParser.parse('30 dk yürü yarın', activities: [act], measures: [m]);
-      expect(r.date, isNotNull);
-      expect(r.suggestedActivity?.id, 1);
-      expect(r.suggestedAmount, 30.0);
-    });
   });
 
   group('Todo Progress & Manual State Tests', () {
@@ -493,67 +441,6 @@ void main() {
       expect(s.todoProgress(todoWater).unitSymbol, 'L');
     });
 
-    test('hızlı ekleme hedefi dakika olarak saklanır ve "30 dk" gösterilir', () {
-      final act = Activity(id: 1, name: 'Yürüyüş', emoji: '🚶', createdAt: 0);
-      final mMin = Measure(id: 1, name: 'Dakika', unitId: 'dk', amount: 1, sort: 0);
-      final mHour = Measure(id: 2, name: 'Saat', unitId: 'sa', amount: 1, sort: 1);
-
-      // "30 dk yürü" -> 30 dakika ve 'dk'
-      final r1 = TodoInputParser.parse('30 dk yürü yarın', activities: [act], measures: [mMin, mHour]);
-      expect(r1.suggestedActivity?.name, 'Yürüyüş');
-      expect(r1.suggestedAmount, 30.0);
-      expect(r1.suggestedUnit, 'dk');
-
-      // "1 saat yürü" -> 60 dakika olarak saklanır
-      final r2 = TodoInputParser.parse('1 saat yürü yarın', activities: [act], measures: [mMin, mHour]);
-      expect(r2.suggestedActivity?.name, 'Yürüyüş');
-      expect(r2.suggestedAmount, 60.0);
-      expect(r2.suggestedUnit, 'dk');
-    });
-
-    test('Bileşik süreli yapılacak girdisinde kullanıcının yazdığı süre başlıkta korunur, hedef toplanır', () {
-      final act = Activity(id: 1, name: 'Ders çalışma', emoji: '📚', createdAt: 0);
-      final mMin = Measure(id: 1, name: 'Dakika', unitId: 'dk', amount: 1.0, sort: 0);
-      final mHour = Measure(id: 2, name: 'Saat', unitId: 'sa', amount: 1.0, sort: 1);
-
-      // 1. Hızlı yapılacak ekleme / TodoInputParser
-      final parsed = TodoInputParser.parse(
-        '2 saat 15 dk ders çalış',
-        activities: [act],
-        measures: [mMin, mHour],
-      );
-      expect(parsed.cleanTitle, '2 saat 15 dk ders çalış');
-      expect(parsed.suggestedAmount, 135.0);
-      expect(parsed.suggestedUnit, 'dk');
-      expect(parsed.suggestedActivity?.name, 'Ders çalışma');
-
-      // Tarih kelimesi ayıklanırken süre korunur
-      final parsedWithDate = TodoInputParser.parse(
-        'yarın 2 saat 15 dk ders çalış',
-        activities: [act],
-        measures: [mMin, mHour],
-      );
-      expect(parsedWithDate.cleanTitle, '2 saat 15 dk ders çalış');
-      expect(parsedWithDate.suggestedAmount, 135.0);
-      expect(parsedWithDate.suggestedUnit, 'dk');
-      expect(parsedWithDate.date, isNotNull);
-
-      // 2. Kutunun Yapılacak modu (forceTodo = true)
-      final multiRes = NaturalLanguageParser.parseMulti(
-        '2 saat 15 dk ders çalış',
-        activities: [act],
-        measures: [mMin, mHour],
-        forceTodo: true,
-      );
-      expect(multiRes.isTodoMode, isTrue);
-      expect(multiRes.items.length, 1);
-      final item = multiRes.items.first as TodoParsedItem;
-      expect(item.title, '2 saat 15 dk ders çalış');
-      expect(item.suggestedAmount, 135.0);
-      expect(item.suggestedUnit, 'dk');
-      expect(item.suggestedActivity?.name, 'Ders çalışma');
-    });
-
     test('Birim Genelliği: Mesafe (km) bağlı yapılacak, dönüşüm ve açılan kayıt', () async {
       final s = AppStore();
       await s.load();
@@ -937,27 +824,19 @@ void main() {
       expect(s.todoProgress(todo2).unitSymbol, 'L');
     });
 
-    test('"Ne yaptın?" kutusu ile "Kaydet ve tamamla" eşdeğerliği', () async {
+    test('ml hedefli yapılacak "Kaydet ve tamamla" ile 500 ml kayıt açar', () async {
       final s = AppStore();
       await s.load();
       final act = await s.addActivity('Su');
+      final mlMeasure = s.measures.firstWhere((m) => m.unitId == 'ml' && m.amount == 1.0);
 
-      // 1. "500 ml su iç" yapılacak öğesini tamamlayarak kayıt aç
       final todo = await s.createTodo(
         Todo(id: 0, title: '500 ml su iç', createdAt: 0, targetAmount: 500.0, targetUnit: 'ml'),
         activityIds: [act.id],
       );
       final resTodo = await s.completeTodoWithEntry(todo);
+      final resDirect = await s.addEntry(act.id, measureId: mlMeasure.id, qty: 500.0);
 
-      // 2. "Ne yaptın?" kutusundan "500 ml su" yazıldığında açılan kayıt
-      final parsed = NaturalLanguageParser.parse('500 ml su', activities: [act], measures: s.measures);
-      final resDirect = await s.addEntry(
-        act.id,
-        measureId: parsed.matchedMeasure?.id,
-        qty: parsed.quantity,
-      );
-
-      // Değer ve birim birebir aynı olmalı
       expect(resTodo.entry.value, resDirect.entry.value);
       expect(resTodo.entry.unitId, resDirect.entry.unitId);
       expect(resTodo.entry.value, 500.0);

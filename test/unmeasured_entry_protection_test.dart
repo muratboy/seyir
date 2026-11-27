@@ -3,7 +3,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:takip/data/models.dart';
 import 'package:takip/data/store.dart';
 import 'package:takip/services/backup_service.dart';
-import 'package:takip/services/nl_parser.dart';
 
 import 'support/real_db.dart';
 
@@ -161,25 +160,21 @@ void main() {
       expect(checkEntry.value, isNull);
     });
 
-    test('saveParsedItems ile ölçü bilerek boş bırakıldığında kayıt ölçüsüz kaydedilir', () async {
+    test('saveBatch ile ölçü bilerek boş bırakıldığında kayıt ölçüsüz kaydedilir', () async {
       await store.load();
       final water = await store.addActivity('Su', emoji: '💧');
       final defM = store.defaultMeasureFor(water.id);
       expect(defM, isNotNull);
 
-      final item = EntryParsedItem(
-        rawText: 'Su',
-        parseResult: NaturalLanguageParser.parse('Su', activities: [water], measures: store.measures),
-        activity: water,
-        activityName: water.name,
-        quantity: 1,
-        at: DateTime(2026, 11, 1, 10, 0),
-      );
-
-      final res = await store.saveParsedItems(
-        [item],
-        hasMeasureOverride: true,
-        overrideMeasureId: null,
+      final res = await store.saveBatch(
+        entries: [
+          BatchEntryInput(
+            activityId: water.id,
+            measureId: null,
+            qty: 1,
+            at: DateTime(2026, 11, 1, 10, 0),
+          ),
+        ],
       );
       expect(res.entries, isNotEmpty);
       final saved = res.entries.first;
@@ -187,28 +182,23 @@ void main() {
       expect(saved.value, isNull);
     });
 
-    test('Var olan aktivite tam eşleşmeyle kullanıldığında geri al var olan aktiviteyi silmez', () async {
+    test('Var olan aktivite kullanıldığında geri al var olan aktiviteyi silmez', () async {
       await store.load();
       final existingAct = await store.addActivity('Meditasyon');
       expect(store.entries.where((e) => e.activityId == existingAct.id), isEmpty);
 
-      // item.activity = null verilerek tam eşleşme yolu test edilir
-      final item = EntryParsedItem(
-        rawText: 'Meditasyon',
-        parseResult: NaturalLanguageParser.parse('Meditasyon', activities: [existingAct], measures: store.measures),
-        activity: null,
-        activityName: 'Meditasyon',
-        quantity: 1,
-        at: DateTime(2026, 11, 1, 11, 0),
+      final res = await store.saveBatch(
+        entries: [
+          BatchEntryInput(
+            activityId: existingAct.id,
+            qty: 1,
+            at: DateTime(2026, 11, 1, 11, 0),
+          ),
+        ],
       );
-
-      final res = await store.saveParsedItems([item]);
       expect(res.entries, isNotEmpty);
 
-      // Geri al işlemi çalıştırılır
       await res.undo();
-
-      // Aktivitenin hala var olduğunu doğrula
       expect(store.activities.containsKey(existingAct.id), isTrue);
     });
 
@@ -237,26 +227,6 @@ void main() {
       expect(repeatedEntry.id, isNot(unmeasuredId));
       expect(repeatedEntry.measureId, isNull);
       expect(repeatedEntry.value, isNull);
-    });
-
-    test('logFromQuickText gelecek zamanlı girdiyi yapılacak olarak ekler', () async {
-      await store.load();
-      await store.addActivity('Koşu');
-
-      final entriesBefore = store.entries.length;
-      final todosBefore = store.todos.length;
-
-      final msg = await store.logFromQuickText('yarın 30 dk koşu');
-      expect(msg, 'Yapılacaklara eklendi');
-
-      expect(store.entries.length, entriesBefore);
-      expect(store.todos.length, todosBefore + 1);
-
-      final addedTodo = store.todos.last;
-      expect(addedTodo.title, '30 dk koşu');
-      expect(addedTodo.targetAmount, 30.0);
-      expect(addedTodo.targetUnit, 'dk');
-      expect(addedTodo.dueDate, isNotNull);
     });
   });
 }

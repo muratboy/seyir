@@ -16,7 +16,7 @@ The screenshots show the Turkish interface; the language can be switched to Engl
 
 ## Features
 
-- **Journal:** free-text logging in Turkish or English, such as "30 min run" or "2 bardak su" (2 glasses of water), with a preview of what will be saved as you type; voice input, stopwatch / countdown / pomodoro, the day's timeline, sleep and step tracking.
+- **Journal:** quick activity search and measure/amount picker with a live preview of what will be saved, shortcuts and routines, voice dictation, stopwatch / countdown / pomodoro, the day's timeline, sleep and step tracking.
 - **To-dos:** a to-do linked to an activity progresses with that activity's entries (e.g. 60 min of cardio); to-dos have their own home-screen widget.
 - **Goals:** daily, weekly, monthly and all-time goals and limits, streaks and a heatmap for habits, roadmaps (added by hand, from a shared https link, or with AI: through a ready-made prompt template or your own API key). Roadmap steps can be linked to an activity: the activity's entries advance the step, and the step completes itself once its target is reached.
 - **Stats:** day / week / month / year views, comparison with the previous period, category breakdown.
@@ -44,7 +44,7 @@ flutter build apk --release
 | --- | --- |
 | `lib/data` | Database (`db.dart`), models, app state and business logic (`store.dart`) |
 | `lib/logic` | Formatting, localization, text matching, period statistics |
-| `lib/services` | Notifications, backup, export, voice input, step sensor, text and roadmap parsers |
+| `lib/services` | Notifications, backup, export, voice input, step sensor, roadmap parser |
 | `lib/ui` | Pages and components |
 | `android` | Android project: home-screen widgets, notification icons, R8 rules |
 | `test` | Unit and widget tests (real SQLite setup: `test/support/real_db.dart`) |

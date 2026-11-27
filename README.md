@@ -14,7 +14,7 @@ Günlük aktivitelerini, alışkanlıklarını ve hedeflerini takip eden, çevri
 
 ## Neler yapar
 
-- **Günlük:** "30 dk koşu", "2 bardak su" gibi serbest metinle kayıt (yazarken ne olacağını gösteren önizlemeyle), sesle giriş, kronometre / geri sayım / pomodoro, günün akışı, uyku ve adım takibi.
+- **Günlük:** hızlı aktivite araması ve ölçü/miktar seçicisiyle kayıt (kaydetmeden önce ne ekleneceğini gösteren önizlemeyle), sık yapılanlar ve rutinler, sesle yazdırma, kronometre / geri sayım / pomodoro, günün akışı, uyku ve adım takibi.
 - **Yapılacaklar:** bir aktiviteye bağlanan yapılacak, o aktivitenin kayıtlarıyla ilerler (ör. 60 dk kardiyo); yapılacakların kendi ana ekran widget'ı var.
 - **Hedefler:** günlük, haftalık, aylık ve toplam hedefler ile limitler, alışkanlıklar için seri ve ısı haritası, yol haritaları (elle, paylaşılan bir https bağlantısından ya da yapay zekâyla: hazır istem kalıbıyla veya kendi API anahtarınızla eklenir). Yol haritası adımları bir aktiviteye bağlanabilir: aktivitenin kayıtları adımı ilerletir, hedefe ulaşılınca adım kendiliğinden tamamlanır.
 - **İstatistik:** gün / hafta / ay / yıl görünümleri, önceki dönemle karşılaştırma, kategori dağılımı.
@@ -42,7 +42,7 @@ flutter build apk --release
 | --- | --- |
 | `lib/data` | Veritabanı (`db.dart`), modeller, uygulama durumu ve iş mantığı (`store.dart`) |
 | `lib/logic` | Biçimlendirme, yerelleştirme, metin eşleştirme, dönem istatistikleri |
-| `lib/services` | Bildirimler, yedek, dışa aktarma, sesli giriş, adım sensörü, metin ve yol haritası çözümleyicileri |
+| `lib/services` | Bildirimler, yedek, dışa aktarma, sesli giriş, adım sensörü, yol haritası çözümleyicisi |
 | `lib/ui` | Sayfalar ve bileşenler |
 | `android` | Android projesi: ana ekran widget'ları, bildirim simgeleri, R8 kuralları |
 | `test` | Birim ve widget testleri (gerçek SQLite altyapısı: `test/support/real_db.dart`) |

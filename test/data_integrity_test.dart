@@ -14,7 +14,6 @@ import 'package:takip/logic/l10n.dart';
 import 'package:takip/logic/text_match.dart';
 import 'package:takip/services/backup_service.dart';
 import 'package:takip/services/health_tracker_service.dart';
-import 'package:takip/services/nl_parser.dart';
 import 'package:takip/services/notification_service.dart';
 import 'package:takip/services/roadmap_parser.dart';
 import 'package:takip/services/store_sync.dart';
@@ -1339,149 +1338,7 @@ void main() {
     });
   });
 
-  group('Natural language parser', () {
-    NlParseResult parse(String input, {List<Activity> activities = const []}) =>
-        NaturalLanguageParser.parse(input, activities: activities, measures: const []);
-
-    test('keeps Turkish characters in the name of a new activity', () {
-      expect(parse('Yürüyüş').activityName, 'Yürüyüş');
-      expect(parse('Çay').activityName, 'Çay');
-      expect(parse('öğle yemeği').activityName, 'Öğle yemeği');
-      expect(parse('Iğdır gezisi').activityName, 'Iğdır gezisi');
-      expect(parse('Çay!').activityName, 'Çay');
-
-      final withQuantity = parse('3 şınav');
-      expect(withQuantity.activityName, 'Şınav');
-      expect(withQuantity.quantity, 3.0);
-    });
-
-    test('still matches existing activities regardless of spelling', () {
-      final activities = [Activity(id: 1, name: 'Çay', createdAt: 0)];
-      expect(parse('cay', activities: activities).matchedActivity?.id, 1);
-      expect(parse('ÇAY', activities: activities).activityName, 'Çay');
-    });
-
-    test('does not read a command into words that merely contain a keyword', () {
-      for (final input in [
-        'ilaç',
-        'İlaç içtim',
-        'maç',
-        'tütün',
-        'bacak antrenmanı',
-        'araç yıkama',
-        'acı biber',
-        'açık hava yürüyüşü',
-        'tutku',
-        'tutanak yazma',
-        'black coffee',
-        'snack',
-      ]) {
-        expect(parse(input).actionType, NlActionType.addEntry, reason: input);
-      }
-    });
-
-    test('still recognises timer commands, including inflected forms', () {
-      expect(parse('kronometreyi aç matematik').actionType, NlActionType.startStopwatch);
-      expect(parse('kronometreyi aç matematik').activityName, 'Matematik');
-      expect(parse('sayacı başlat').actionType, NlActionType.startStopwatch);
-      expect(parse('koşu için süre tut').actionType, NlActionType.startCountdown);
-      expect(parse('geri sayım 10 dakika çay demleme').actionType, NlActionType.startCountdown);
-      expect(parse('geri sayım 10 dakika çay demleme').targetMinutes, 10);
-      expect(parse('odaklanma kitap').actionType, NlActionType.startPomodoro);
-      expect(parse('odaklan matematik').actionType, NlActionType.startPomodoro);
-      expect(parse('45 dakika odaklan ders').targetMinutes, 45);
-      expect(parse('koşu için süre tutar mısın').actionType, NlActionType.startCountdown);
-    });
-
-    test('does not take a word starting with "sa" for the hour unit', () {
-      final res = parse('pomodoro sabah sporu');
-      expect(res.actionType, NlActionType.startPomodoro);
-      expect(res.targetMinutes, 25);
-    });
-
-    test('matches an existing activity by whole words, not by substring', () {
-      final activities = [
-        Activity(id: 1, name: 'Su', createdAt: 0),
-        Activity(id: 2, name: 'Kitap okuma', createdAt: 0),
-        Activity(id: 3, name: 'Kahve', createdAt: 0),
-        Activity(id: 4, name: 'Ders çalışma', createdAt: 0),
-      ];
-      int? match(String input) => parse(input, activities: activities).matchedActivity?.id;
-
-      // "su" inside another word is not the activity "Su": the entry would silently land in the wrong one.
-      expect(match('sucuk'), isNull);
-      expect(parse('sucuk', activities: activities).activityName, 'Sucuk');
-      expect(match('Sudoku'), isNull);
-      expect(match('kahvaltı'), isNull);
-
-      // The name itself, also with a short case suffix, still matches.
-      expect(match('2 bardak su'), 1);
-      expect(match('suyu bitirdim'), 1);
-      expect(match('kahvemi içtim'), 3);
-      expect(match('kitap okuma yaptım'), 2);
-
-      // The first words of a longer name are enough, and so is one of its words on its own.
-      expect(match('kitap'), 2);
-      expect(match('ders'), 4);
-      expect(match('çalışma'), 4);
-
-      // Extra words mean a different activity.
-      expect(match('matematik çalışma'), isNull);
-      expect(match('gazete okuma'), isNull);
-    });
-
-    test('finds the measure by unit words and whole measure names, not inside other words', () {
-      final measures = [
-        Measure(id: 1, name: 'Dakika', unitId: 'dk', amount: 1),
-        Measure(id: 2, name: 'Saat', unitId: 'sa', amount: 1),
-        Measure(id: 3, name: 'Gram', unitId: 'g', amount: 1),
-        Measure(id: 4, name: 'Kase', unitId: 'l', amount: 0.25),
-        Measure(id: 5, name: 'Kilometre', unitId: 'km', amount: 1),
-        Measure(id: 6, name: 'Su bardağı', unitId: 'l', amount: 0.2),
-        Measure(id: 7, name: 'Ders saati', unitId: 'dk', amount: 40),
-      ];
-      NlParseResult p(String input) => NaturalLanguageParser.parse(input, activities: const [], measures: measures);
-
-      // Unit abbreviations, also glued to the number and in English.
-      expect(p('45 dk koşu').matchedMeasure?.id, 1);
-      expect(p('45 dk koşu').activityName, 'Koşu');
-      expect(p('45dk koşu').matchedMeasure?.id, 1);
-      expect(p('45dk koşu').activityName, 'Koşu');
-      expect(p('2 sa ders').matchedMeasure?.id, 2);
-      expect(p('5 km koşu').matchedMeasure?.id, 5);
-      expect(p('30 min run').matchedMeasure?.id, 1);
-      expect(p('30 min run').activityName, 'Run');
-
-      // The name of a measure; only the words that named it are left out of the activity name.
-      expect(p('3 kase çorba').matchedMeasure?.id, 4);
-      expect(p('2 su bardağı su').matchedMeasure?.id, 6);
-      expect(p('2 su bardağı su').activityName, 'Su');
-
-      // A measure name inside another word is not that measure.
-      expect(p('program yazma').matchedMeasure, isNull);
-      expect(p('program yazma').activityName, 'Program yazma');
-      expect(p('kaset dinleme').matchedMeasure, isNull);
-    });
-
-    test('understands English timer commands and units', () {
-      expect(parse('stopwatch reading').actionType, NlActionType.startStopwatch);
-      expect(parse('stopwatch reading').activityName, 'Reading');
-      expect(parse('pomodoro 30 min study').timerCommand, (mode: 'pomodoro', targetMs: 30 * 60000));
-      expect(parse('countdown 10 minutes tea').timerCommand, (mode: 'countdown', targetMs: 10 * 60000));
-      expect(parse('countdown 10 minutes tea').activityName, 'Tea');
-      expect(parse('focus 2 hours thesis').timerCommand, (mode: 'pomodoro', targetMs: 120 * 60000));
-      expect(parse('pomodoro study').summaryIn(isTr: false), 'Start a 25 min pomodoro for Study');
-    });
-
-    test('turns timer commands into a timer configuration', () {
-      expect(parse('2 bardak su').timerCommand, isNull);
-      expect(parse('kronometre matematik').timerCommand, (mode: 'stopwatch', targetMs: 0));
-      expect(parse('pomodoro matematik').timerCommand, (mode: 'pomodoro', targetMs: 25 * 60000));
-      expect(parse('pomodoro 45 dakika matematik').timerCommand, (mode: 'pomodoro', targetMs: 45 * 60000));
-      expect(parse('geri sayım 10 dakika çay demleme').timerCommand, (mode: 'countdown', targetMs: 10 * 60000));
-      expect(parse('geri sayım çay').timerCommand?.targetMs, 60000);
-    });
-
+  group('Text matching', () {
     test('suggestions tolerate typos without offering unrelated names', () {
       expect(matchScore('kitap', 'gitar'), 0);
       expect(matchScore('kit', 'gitar'), 0);
@@ -1489,94 +1346,6 @@ void main() {
       expect(matchScore('kahv', 'kahve'), greaterThan(0));
       expect(matchScore('gitra', 'gitar'), greaterThan(0));
       expect(matchScore('kahev', 'kahve'), greaterThan(0));
-    });
-
-    test('reads the duration when the unit is glued to the number or carries a suffix', () {
-      expect(parse("pomodoro 45 dk'lık ders").targetMinutes, 45);
-      expect(parse('pomodoro 45dakika ders').targetMinutes, 45);
-      expect(parse('pomodoro 45 dakikalık ders').targetMinutes, 45);
-      expect(parse('pomodoro 1saat ders').targetMinutes, 60);
-      expect(parse('pomodoro 2 sa ders').targetMinutes, 120);
-    });
-
-    test('understands polite and inflected ways of asking for a timer', () {
-      for (final text in [
-        'gitar zamanlayıcı',
-        'gitar açar mısın',
-        'gitar sayacı açın',
-        'gitar açsana',
-        'gitar tutar mısın',
-        'gitar için kronometre başlatır mısın lütfen',
-      ]) {
-        final r = parse(text);
-        expect(r.actionType, NlActionType.startStopwatch, reason: text);
-        expect(r.activityName, 'Gitar', reason: text);
-      }
-
-      // The same words in other roles are not commands, and nothing is dropped from the name.
-      expect(parse('fatura tutar 500').timerCommand, isNull, reason: '"tutar" is also an amount');
-      expect(parse('fatura tutar 500').quantity, 500);
-      expect(parse('açınca yürüyüş').timerCommand, isNull);
-      expect(parse('sınav için çalışma').activityName, 'Sınav için çalışma');
-    });
-
-    test('words inside the name of an existing activity are not commands', () {
-      final activities = [
-        Activity(id: 1, name: 'Sayaç okuma', createdAt: 0),
-        Activity(id: 2, name: 'Not tut', createdAt: 0),
-        Activity(id: 3, name: 'Pomodoro', createdAt: 0),
-        Activity(id: 4, name: 'Oruç', createdAt: 0),
-      ];
-      NlParseResult read(String text) => parse(text, activities: activities);
-
-      expect(read('sayaç okuma').timerCommand, isNull);
-      expect(read('sayaç okuma').matchedActivity?.id, 1);
-      expect(read('2 sayaç okuma').quantity, 2);
-      expect(read('not tut').matchedActivity?.id, 2);
-
-      // A real command next to the name still counts.
-      final timed = read('sayaç okuma kronometre');
-      expect(timed.actionType, NlActionType.startStopwatch);
-      expect(timed.matchedActivity?.id, 1);
-
-      // A name that is nothing but the command word keeps starting the timer.
-      expect(read('pomodoro').actionType, NlActionType.startPomodoro);
-      // "tut" is not part of the name "Oruç": this reads as a command, and the composer offers the other reading.
-      expect(read('oruç tut').actionType, NlActionType.startStopwatch);
-    });
-
-    test('can read a text as an entry only', () {
-      final activities = [Activity(id: 4, name: 'Oruç', createdAt: 0)];
-      NlParseResult entry(String text) =>
-          NaturalLanguageParser.parse(text, activities: activities, measures: const [], allowCommands: false);
-
-      expect(entry('oruç tut').timerCommand, isNull);
-      expect(entry('oruç tut').matchedActivity?.id, 4);
-      expect(entry('not tut').activityName, 'Not tut', reason: 'the command word stays in the name');
-      expect(entry('pomodoro 3').quantity, 3);
-      expect(entry('pomodoro 3').activityName, 'Pomodoro');
-    });
-
-    test('a plain "bardak" finds the glass measures the app ships with', () {
-      final measures = [
-        Measure(id: 1, name: 'Çay bardağı', unitId: 'l', amount: 0.1),
-        Measure(id: 2, name: 'Su bardağı', unitId: 'l', amount: 0.2),
-        Measure(id: 3, name: 'Kupa', unitId: 'l', amount: 0.3),
-      ];
-      NlParseResult read(String text) => NaturalLanguageParser.parse(text, activities: const [], measures: measures);
-
-      expect(read('2 bardak su').matchedMeasure?.name, 'Su bardağı');
-      expect(read('2 bardak su').activityName, 'Su');
-      expect(read('iki bardak çay').matchedMeasure?.name, 'Çay bardağı');
-      expect(read('iki bardak çay').activityName, 'Çay');
-      expect(read('1 su bardağı süt').matchedMeasure?.name, 'Su bardağı');
-
-      // A measure the user named "Bardak" is found by its own name first.
-      final own = [...measures, Measure(id: 4, name: 'Bardak', unitId: 'l', amount: 0.25)];
-      expect(
-        NaturalLanguageParser.parse('2 bardak su', activities: const [], measures: own).matchedMeasure?.name,
-        'Bardak',
-      );
     });
   });
 
@@ -1885,21 +1654,13 @@ void main() {
   });
 
   group('Data integrity fixes for measurements, habits and dates', () {
-    test('500 ml su matches ml measure and multiplies properly to 500 ml', () async {
+    test('ml measure has 1.0 unit amount and multiplies properly to 500 ml', () async {
       final s = await openStore();
       final act = await s.addActivity('Su', emoji: '💧');
-      final res = NaturalLanguageParser.parse(
-        '500 ml su',
-        activities: [act],
-        measures: s.measures,
-      );
-      expect(res.matchedActivity?.id, act.id);
-      expect(res.quantity, 500.0);
-      expect(res.matchedMeasure?.unitId, 'ml');
-      expect(res.matchedMeasure?.amount, 1.0);
+      final mlMeasure = s.measures.firstWhere((m) => m.unitId == 'ml');
+      expect(mlMeasure.amount, 1.0);
 
-      // Adding entry with ml measure computes value: 500 * 1.0 = 500
-      final entryRes = await s.addEntry(act.id, measureId: res.matchedMeasure?.id, qty: res.quantity);
+      final entryRes = await s.addEntry(act.id, measureId: mlMeasure.id, qty: 500.0);
       expect(entryRes.entry.qty, 500.0);
       expect(entryRes.entry.value, 500.0);
       expect(entryRes.entry.unitId, 'ml');

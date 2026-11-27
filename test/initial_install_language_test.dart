@@ -3,7 +3,6 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:takip/data/db.dart';
 import 'package:takip/data/store.dart';
 import 'package:takip/logic/l10n.dart';
-import 'package:takip/services/nl_parser.dart';
 
 import 'support/real_db.dart';
 
@@ -188,78 +187,6 @@ void main() {
       expect(store.defaultMeasureFor(suAct.id)?.name, equals('Su bardağı'));
       expect(store.defaultMeasureFor(cayAct.id)?.name, equals('Çay bardağı'));
       expect(store.defaultMeasureFor(kahveAct.id)?.name, equals('Fincan'));
-    });
-  });
-
-  group('İngilizce kurulumda ölçü kelimelerinin doğal dil ayrıştırması', () {
-    final fixedNow = DateTime(2026, 11, 16, 10, 0);
-
-    setUp(() async {
-      AppDb.preferredLanguage = 'en';
-      await store.load();
-      await store.addActivity('Water', emoji: '💧');
-      await store.addActivity('Coffee', emoji: '☕');
-      await store.addActivity('Reading', emoji: '📖');
-      await store.addActivity('Tea', emoji: '🍵');
-      await store.addActivity('Soup', emoji: '🍲');
-    });
-
-    test('İngilizce ölçü girdileri ölçüyü, adedi ve aktiviteyi doğru bulur', () {
-      final acts = store.activities.values.toList();
-      final measures = store.measures;
-
-      final cases = [
-        ('2 glass water', 2.0, 'Glass', 'Water'),
-        ('2 glasses water', 2.0, 'Glass', 'Water'),
-        ('2 glasses of water', 2.0, 'Glass', 'Water'),
-        ('1 cup coffee', 1.0, 'Cup', 'Coffee'),
-        ('3 cups of coffee', 3.0, 'Cup', 'Coffee'),
-        ('1 bottle water', 1.0, 'Bottle', 'Water'),
-        ('2 bottles of water', 2.0, 'Bottle', 'Water'),
-        ('1 mug coffee', 1.0, 'Mug', 'Coffee'),
-        ('2 mugs of tea', 2.0, 'Mug', 'Tea'),
-        ('2 bowls of soup', 2.0, 'Bowl', 'Soup'),
-        ('2 litres of water', 2.0, 'Litre', 'Water'),
-        ('30 minutes reading', 30.0, 'Minute', 'Reading'),
-        ('30 min reading', 30.0, 'Minute', 'Reading'),
-      ];
-
-      for (final (input, expectedQty, expectedMeasure, expectedActivity) in cases) {
-        final res = NaturalLanguageParser.parseMulti(
-          input,
-          activities: acts,
-          measures: measures,
-          openTodos: store.todos,
-          now: fixedNow,
-          fallbackDay: fixedNow,
-        );
-
-        expect(res.items, isNotEmpty, reason: '"$input" ayrıştırılamadı');
-        final item = res.items.first as EntryParsedItem;
-        expect(item.quantity, equals(expectedQty), reason: '"$input" miktarı hatalı');
-        expect(item.measure?.name, equals(expectedMeasure), reason: '"$input" ölçüsü hatalı');
-        expect(item.activity?.name, equals(expectedActivity), reason: '"$input" aktivitesi hatalı');
-      }
-    });
-
-    test('İngilizce fiil çekimleri ölçü kelimesiyle eşleşmez', () {
-      final acts = store.activities.values.toList();
-      final measures = store.measures;
-
-      final inputs = ['bowling', '2 bowling', 'cupping 1', 'bowled 2'];
-      for (final input in inputs) {
-        final res = NaturalLanguageParser.parseMulti(
-          input,
-          activities: acts,
-          measures: measures,
-          openTodos: store.todos,
-          now: fixedNow,
-          fallbackDay: fixedNow,
-        );
-        expect(res.items, isNotEmpty, reason: '"$input" ayrıştırılamadı');
-        final item = res.items.first as EntryParsedItem;
-        expect(item.measure, isNull, reason: '"$input" girdisi ölçü almamalı');
-      }
     });
   });
 }

@@ -275,31 +275,12 @@ void main() {
         await tester.tap(find.byTooltip(tr ? 'Temizle' : 'Clear'));
 
         // Seçicili kutu iki modda (Kayıt ve Yapılacak)
-        await tester.enterText(find.byType(TextField).last, tr ? '30 dk koşu yarın' : '30 min run tomorrow');
+        await tester.enterText(find.byType(TextField).last, tr ? 'Uzun aktivite veya yapılacak başlığı' : 'Long activity or to-do title');
         await tester.pump(const Duration(milliseconds: 200));
         await expectClean('today, composer entry mode with selector');
         await tester.tap(find.byKey(const Key('mode-selector-todo')));
         await tester.pump(const Duration(milliseconds: 200));
         await expectClean('today, composer todo mode with selector');
-        await tester.tap(find.byTooltip(tr ? 'Temizle' : 'Clear'));
-        await tester.pump(const Duration(milliseconds: 200));
-
-        // Algılanmış yapılacaklı kutu durumu
-        await tester.enterText(find.byType(TextField).last, tr ? 'yapılacak: doktora git' : 'todo: call dentist');
-        await tester.pump(const Duration(milliseconds: 200));
-        await expectClean('today, composer detected todo');
-        await tester.tap(find.byTooltip(tr ? 'Temizle' : 'Clear'));
-        await tester.pump(const Duration(milliseconds: 200));
-
-        // Çok öğeli önizleme: uzun adlar, zaman çipleri, ipucu satırları
-        await tester.enterText(
-          find.byType(TextField).last,
-          tr
-              ? 'dün 500 ml su ve 2 saat ders çalış ve yarın dişçiyi ara'
-              : 'yesterday 500 ml water and 2 hours study and tomorrow dentist',
-        );
-        await tester.pump(const Duration(milliseconds: 200));
-        await expectClean('today, multi-item preview');
         await tester.tap(find.byTooltip(tr ? 'Temizle' : 'Clear'));
         await tester.pump(const Duration(milliseconds: 200));
 

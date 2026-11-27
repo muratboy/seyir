@@ -1,14 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:takip/data/models.dart';
 import 'package:takip/data/store.dart';
 import 'package:takip/services/backup_service.dart';
-import 'package:takip/services/nl_parser.dart';
-import 'package:takip/ui/common.dart';
-import 'package:takip/ui/today_page.dart';
 
 import 'support/real_db.dart';
 
@@ -235,144 +231,24 @@ void main() {
         activityIds: [walk.id],
       );
 
-      // Girdi: "30 dk yurudum"
-      final parseRes = NaturalLanguageParser.parseMulti(
-        '30 dk yurudum',
-        activities: store.activities.values.toList(),
-        measures: store.measures,
-        openTodos: store.todos,
-        defaultMeasureFor: store.defaultMeasureFor,
-        predictCompletedTodos: store.predictCompletedTodos,
+      final mMin = store.measures.firstWhere((m) => m.unitId == 'dk' && m.amount == 1.0);
+      final entryInput = BatchEntryInput(
+        activityId: walk.id,
+        measureId: mMin.id,
+        qty: 30.0,
+        at: DateTime.now(),
       );
-
-      final entryItem = parseRes.entryItems.first;
-      final completedPredictions = store.predictCompletedTodos([entryItem]);
+      final completedPredictions = store.predictCompletedTodos([entryInput]);
 
       // "20 dk yürü" tamamlanmalı, "5 km yürüyüş yap" TAMAMLANMAMALI!
       expect(completedPredictions.any((t) => t.id == minTodo.id), isTrue);
       expect(completedPredictions.any((t) => t.id == kmTodo.id), isFalse);
-      expect(entryItem.willCompleteTodos.any((t) => t.id == minTodo.id), isTrue);
-      expect(entryItem.willCompleteTodos.any((t) => t.id == kmTodo.id), isFalse);
 
       // Kaydedince gerçek tamamlananlarla tahmin %100 aynı olmalı
-      await store.saveBatch(
-        entries: [
-          BatchEntryInput(
-            activityId: entryItem.activity!.id,
-            measureId: entryItem.measure?.id,
-            qty: entryItem.quantity,
-            at: entryItem.at,
-            endAt: entryItem.endAt,
-          ),
-        ],
-      );
+      await store.saveBatch(entries: [entryInput]);
 
       expect(store.todoProgress(minTodo).isCompleted, isTrue);
       expect(store.todoProgress(kmTodo).isCompleted, isFalse);
-    });
-
-    test('5. Duration entry time rules: no time -> ends now; relative ago -> ends ago; clock hour -> starts at hour', () async {
-      final fixedNow = DateTime(2026, 10, 30, 14, 52); // Kanıttaki saat: 14:52
-      await store.load();
-
-      await store.addActivity('Yürüyüş', emoji: '🚶');
-      await store.addActivity('Koşu', emoji: '🏃');
-      await store.addActivity('Kitap', emoji: '📖');
-
-      // a) Zaman ifadesi yoksa: kayıt şimdi biter (14:52), başlangıç şimdi - süre (14:22)
-      final p1 = NaturalLanguageParser.parseMulti(
-        '30 dk yurudum',
-        activities: store.activities.values.toList(),
-        measures: store.measures,
-        now: fixedNow,
-        defaultMeasureFor: store.defaultMeasureFor,
-      );
-      final item1 = p1.entryItems.first;
-      expect(item1.endAt, fixedNow);
-      expect(item1.at, fixedNow.subtract(const Duration(minutes: 30)));
-
-      // b) "2 saat once 30 dk kostum": bitiş = fixedNow - 2 saat (12:52), başlangıç = bitiş - 30 dk (12:22)
-      final p2 = NaturalLanguageParser.parseMulti(
-        '2 saat once 30 dk kostum',
-        activities: store.activities.values.toList(),
-        measures: store.measures,
-        now: fixedNow,
-        defaultMeasureFor: store.defaultMeasureFor,
-      );
-      final item2 = p2.entryItems.first;
-      expect(item2.endAt, fixedNow.subtract(const Duration(hours: 2)));
-      expect(item2.at, fixedNow.subtract(const Duration(hours: 2, minutes: 30)));
-
-      // c) "aksam 1 saat kitap okudum": gün bölümü verilmiş -> o an başlangıçtır (19:00 - 20:00, 14:52'de dün 19:00)
-      final p3 = NaturalLanguageParser.parseMulti(
-        'aksam 1 saat kitap okudum',
-        activities: store.activities.values.toList(),
-        measures: store.measures,
-        now: fixedNow,
-        defaultMeasureFor: store.defaultMeasureFor,
-      );
-      final item3 = p3.entryItems.first;
-      expect(item3.at.hour, 19);
-      expect(item3.endAt?.hour, 20);
-
-      // d) Gece yarısı sınırı: 00:10'da "30 dk yürüdüm" -> bitiş 00:10 (bugün), başlangıç 23:40 (dün)
-      final midnightNow = DateTime(2026, 10, 31, 0, 10);
-      final p4 = NaturalLanguageParser.parseMulti(
-        '30 dk yurudum',
-        activities: store.activities.values.toList(),
-        measures: store.measures,
-        now: midnightNow,
-        defaultMeasureFor: store.defaultMeasureFor,
-      );
-      final item4 = p4.entryItems.first;
-      expect(item4.endAt, midnightNow);
-      expect(item4.at, DateTime(2026, 10, 30, 23, 40));
-      expect(item4.at.day, 30); // Bir önceki güne düşer!
-    });
-
-    testWidgets('6. Icon verification: matched activity in multi-item preview uses its own ActivityAvatar icon, not pencil', (tester) async {
-      await tester.runAsync(() async {
-        await store.load();
-        final coffee = await store.addActivity('Kahve', emoji: '☕');
-        await store.addActivity('Yürüyüş', emoji: '🚶');
-        final mFincan = store.measures.firstWhere((m) => m.name == 'Fincan');
-        await store.saveQuickItem(QuickItem(
-          id: 0,
-          activityId: coffee.id,
-          kind: 'shortcut',
-          measureId: mFincan.id,
-          qty: 1.0,
-          createdAt: 0,
-        ));
-      });
-
-      await tester.pumpWidget(MaterialApp(home: TodayPage(focusRequest: ValueNotifier<int>(0))));
-      await tester.pump();
-      for (var i = 0; i < 5; i++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-
-      final composerField = find.byType(TextField).last;
-      await tester.enterText(composerField, '2 kahve ve 30 dk yurudum');
-      await tester.pump(const Duration(milliseconds: 100));
-
-      // Çoklu önizleme satırları görünür
-      // Yürüyüş ve Kahve için ActivityAvatar bileşenleri bulunmalı
-      final avatars = find.byType(ActivityAvatar);
-      expect(avatars, findsWidgets);
-
-      // Önizlemede "📝" yalnızca yeni tanınmayan aktivite için kullanılmalı, eşleşenlerde görünmemeli
-      expect(find.text('📝'), findsNothing);
-
-      // Temizlik
-      await tester.pumpWidget(const SizedBox());
-      await tester.runAsync(() async {
-        for (final t in List.of(store.activeTimers)) {
-          await store.cancelTimer(t.id);
-        }
-      });
-      await tester.pump(const Duration(seconds: 6));
     });
   });
 }

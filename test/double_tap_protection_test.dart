@@ -32,7 +32,7 @@ void main() {
       final composerField = find.byType(TextField).last;
       final submitButton = find.byKey(const Key('composer-submit'));
 
-      await tester.enterText(composerField, '1 kahve');
+      await tester.enterText(composerField, 'Kahve');
       await tester.pump();
 
       // Araya çizim (pump) girmeden art arda iki dokunuş
