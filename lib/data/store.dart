@@ -5214,7 +5214,7 @@ bool isTargetReached(double current, double target, {double epsilon = 1e-9}) =>
     final targetUnitId = todo.targetUnit ?? goal.unitId ?? activityBaseUnit(actId);
     final targetU = unit(targetUnitId);
 
-    // Aynı miktar "Ne yaptın?" kutusuna yazılsaydı açılacak 1.0 temel ölçüyü bul
+    // Hedef birimle eşleşen 1.0 temel ölçüyü bul
     final m = measures.where((m) => m.unitId == targetUnitId && m.amount == 1.0).firstOrNull;
 
     AddResult result;

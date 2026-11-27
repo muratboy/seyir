@@ -251,8 +251,8 @@ class AppDb {
       PRIMARY KEY(todo_id, activity_id))''');
   }
 
-  /// Doğal dilde yazılan birimlerin ("500 ml", "2 kg", "45 sn", "500 m") doğru ölçüye bağlanabilmesi için
-  /// 1 birimlik temel ölçülerin veritabanında bulunmasını sağlar.
+  /// Temel fiziksel birimlerin ("ml", "kg", "sn", "m" vb.) her zaman seçilebilmesi ve
+  /// hesaplamalarda kullanılabilmesi için 1 birimlik standart ölçülerin veritabanında bulunmasını sağlar.
   static Future<void> _ensureDefaultMeasures(DatabaseExecutor db) async {
     final settingsRows = await db.query('settings', where: 'key = ?', whereArgs: ['lang'], limit: 1);
     final isEn = settingsRows.isNotEmpty && settingsRows.first['value'] == 'en';
