@@ -26,6 +26,7 @@ import 'app_font.dart';
 class TodayPage extends StatelessWidget {
   final ValueNotifier<int> focusRequest;
   final ValueNotifier<int>? voiceRequest;
+
   const TodayPage({super.key, required this.focusRequest, this.voiceRequest});
 
   @override
@@ -345,6 +346,11 @@ class _TodayViewState extends State<_TodayView> {
     }
   }
 
+  @visibleForTesting
+  void setCustomEntryTimeForTesting(DateTime? dt) {
+    setState(() => _customEntryTime = dt);
+  }
+
   void _resetComposer() {
     _textController.clear();
     _noteController.clear();
@@ -377,6 +383,12 @@ class _TodayViewState extends State<_TodayView> {
       _measureTouched = false;
       _qtyTouched = false;
     });
+  }
+
+  /// Kayıt modunda seçilen zaman şimdiden ilerideyse yapılacak olarak işlenir.
+  bool _isFuturePlan(_ComposerPlan? plan) {
+    if (_isTodoMode || plan == null) return false;
+    return plan.startAt.isAfter(DateTime.now());
   }
 
   /// Kayıt modunda kutudaki seçimin veya yazının ne kaydedeceğini hesaplar.
@@ -426,12 +438,16 @@ class _TodayViewState extends State<_TodayView> {
 
   Future<void> _pickEntryDateTime(DateTime current) async {
     final now = DateTime.now();
-    final initial = current.isAfter(now) ? now : current;
+    final firstDate = DateTime(2020);
+    final lastDate = addDays(now, 365);
+    final initial = current.isBefore(firstDate)
+        ? firstDate
+        : (current.isAfter(lastDate) ? lastDate : current);
     final pickedDate = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(2020),
-      lastDate: now,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (pickedDate == null || !mounted) return;
 
@@ -569,6 +585,38 @@ class _TodayViewState extends State<_TodayView> {
       final plan = _plan();
       if (plan == null) return;
 
+      if (_isFuturePlan(plan)) {
+        double? targetAmount;
+        String? targetUnit;
+        if ((_measureTouched || _qtyTouched) && plan.existing != null) {
+          final m = store.measureById(plan.measureId);
+          if (m != null && m.unitId.isNotEmpty) {
+            targetAmount = m.amount * plan.qty;
+            targetUnit = m.unitId;
+          }
+        }
+        final batchRes = await store.saveBatch(
+          todos: [
+            BatchTodoInput(
+              title: q,
+              dueDate: DateTime(plan.startAt.year, plan.startAt.month, plan.startAt.day),
+              linkedActivityId: plan.existing?.id,
+              targetAmount: targetAmount,
+              targetUnit: targetUnit,
+            ),
+          ],
+        );
+        if (batchRes.todos.isNotEmpty && mounted) {
+          showSnack(
+            context,
+            s.isTr ? '1 yapılacak eklendi' : '1 to-do added',
+            undo: batchRes.undo,
+          );
+        }
+        _resetComposer();
+        return;
+      }
+
       final createdIds = <int>[];
       Activity act;
       if (plan.existing != null) {
@@ -635,95 +683,161 @@ class _TodayViewState extends State<_TodayView> {
     );
   }
 
-  Widget _buildTodoComposerPreview(String title, ColorScheme scheme, AppStrings s) {
+  Widget _buildTodoComposerPreview(
+    String title,
+    ColorScheme scheme,
+    AppStrings s, {
+    DateTime? dueDate,
+    Activity? linkedActivity,
+    double? targetAmount,
+    String? targetUnit,
+    VoidCallback? onDateTap,
+    VoidCallback? onClearDate,
+    VoidCallback? onActivityTap,
+    VoidCallback? onClearActivity,
+    VoidCallback? onToggleOptions,
+    bool optionsOpen = false,
+    bool showExplanation = false,
+  }) {
     final isTr = s.isTr;
-    final dateText = _todoDueDate != null
-        ? _formatDateChip(_todoDueDate!, isTr: isTr)
+    final effDueDate = dueDate ?? _todoDueDate;
+    final dateText = effDueDate != null
+        ? _formatDateChip(effDueDate, isTr: isTr)
         : (isTr ? 'Tarihsiz' : 'No date');
+    final effActivity = linkedActivity ?? _todoLinkedActivity;
+
+    final unitSymbol = targetUnit != null ? store.unit(targetUnit).symbol : '';
+    final targetText = (targetAmount != null && targetAmount > 0)
+        ? ' · ${fmtNum(targetAmount)}${unitSymbol.isNotEmpty ? " $unitSymbol" : ""}'
+        : '';
+    final activityText = effActivity != null
+        ? '${effActivity.emoji ?? ""} ${effActivity.name}$targetText'.trim()
+        : (isTr ? 'Aktivite bağla' : 'Link activity');
 
     return Padding(
       padding: const EdgeInsets.only(left: 4, bottom: 4),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 6,
-        runSpacing: 4,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.check_circle_outline, size: 16, color: scheme.primary),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 180),
-            child: Text(
-              title,
-              key: const Key('composer-preview'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: AppFont.small, fontWeight: FontWeight.w600),
-            ),
-          ),
-          InkWell(
-            onTap: _pickTodoDate,
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Icon(Icons.check_circle_outline, size: 16, color: scheme.primary),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 180),
+                child: Text(
+                  title,
+                  key: const Key('composer-preview'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: AppFont.small, fontWeight: FontWeight.w600),
+                ),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.calendar_today, size: 12, color: scheme.primary),
-                  const SizedBox(width: 3),
-                  Text(
-                    dateText,
-                    style: TextStyle(fontSize: AppFont.micro, color: scheme.primary, fontWeight: FontWeight.w600),
+              InkWell(
+                key: const Key('composer-time-chip'),
+                onTap: onDateTap ?? _pickTodoDate,
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                  if (_todoDueDate != null) ...[
-                    const SizedBox(width: 3),
-                    GestureDetector(
-                      onTap: () => setState(() => _todoDueDate = null),
-                      child: Icon(Icons.close, size: 12, color: scheme.primary),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.calendar_today, size: 12, color: scheme.primary),
+                      const SizedBox(width: 3),
+                      Text(
+                        dateText,
+                        style: TextStyle(fontSize: AppFont.micro, color: scheme.primary, fontWeight: FontWeight.w600),
+                      ),
+                      if (onClearDate != null && effDueDate != null) ...[
+                        const SizedBox(width: 3),
+                        GestureDetector(
+                          onTap: onClearDate,
+                          child: Icon(Icons.close, size: 12, color: scheme.primary),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              if (effActivity != null || onActivityTap != null)
+                InkWell(
+                  onTap: onActivityTap,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(6),
                     ),
-                  ],
-                ],
-              ),
-            ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.link_rounded, size: 12, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 3),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            activityText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: AppFont.micro, color: scheme.onSurfaceVariant),
+                          ),
+                        ),
+                        if (onClearActivity != null && effActivity != null) ...[
+                          const SizedBox(width: 3),
+                          GestureDetector(
+                            onTap: onClearActivity,
+                            child: Icon(Icons.close, size: 12, color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              if (onToggleOptions != null)
+                IconButton(
+                  icon: Icon(
+                    optionsOpen ? Icons.expand_less : Icons.tune_rounded,
+                    size: 18,
+                    color: optionsOpen ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                  tooltip: isTr ? 'Ayrıntılar' : 'Details',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  onPressed: onToggleOptions,
+                ),
+            ],
           ),
-          InkWell(
-            onTap: _pickTodoActivity,
-            borderRadius: BorderRadius.circular(6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(6),
-              ),
+          if (showExplanation)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, top: 4),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.link_rounded, size: 12, color: scheme.onSurfaceVariant),
-                  const SizedBox(width: 3),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 120),
+                  Icon(Icons.info_outline, size: 12, color: scheme.primary),
+                  const SizedBox(width: 4),
+                  Expanded(
                     child: Text(
-                      _todoLinkedActivity != null
-                          ? '${_todoLinkedActivity!.emoji ?? ""} ${_todoLinkedActivity!.name}'.trim()
-                          : (isTr ? 'Aktivite bağla' : 'Link activity'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: AppFont.micro, color: scheme.onSurfaceVariant),
+                      isTr
+                          ? 'Gelecek zamanlı olduğu için yapılacak olarak eklenecek'
+                          : 'Future time: will be added as a to-do',
+                      style: TextStyle(
+                        fontSize: AppFont.micro,
+                        color: scheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  if (_todoLinkedActivity != null) ...[
-                    const SizedBox(width: 3),
-                    GestureDetector(
-                      onTap: () => setState(() => _todoLinkedActivity = null),
-                      child: Icon(Icons.close, size: 12, color: scheme.onSurfaceVariant),
-                    ),
-                  ],
                 ],
               ),
             ),
-          ),
         ],
       ),
     );
@@ -987,70 +1101,104 @@ class _TodayViewState extends State<_TodayView> {
               ],
 
               if (_isTodoMode && q.isNotEmpty) ...[
-                _buildTodoComposerPreview(q, scheme, s),
+                _buildTodoComposerPreview(
+                  q,
+                  scheme,
+                  s,
+                  onDateTap: _pickTodoDate,
+                  onClearDate: () => setState(() => _todoDueDate = null),
+                  onActivityTap: _pickTodoActivity,
+                  onClearActivity: () => setState(() => _todoLinkedActivity = null),
+                  showExplanation: false,
+                ),
               ] else if (plan != null) ...[
-                _ComposerPreview(
-                  text: _planText(plan),
-                  onToggleOptions: _selectedActivity == null
-                      ? () => setState(() => _showOptions = !_showOptions)
-                      : null,
-                  optionsOpen: showOptions,
-                  timeChip: InkWell(
-                    key: const Key('composer-time-chip'),
-                    onTap: () => _pickEntryDateTime(plan.startAt),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: scheme.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.access_time, size: 12, color: scheme.primary),
-                          const SizedBox(width: 3),
-                          Text(
-                            _formatTimeChip(plan.startAt, endDt: plan.endAt, isTr: s.isTr),
-                            style: TextStyle(
-                              fontSize: AppFont.micro,
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
+                if (_isFuturePlan(plan)) ...[
+                  () {
+                    final hasTarget = (_measureTouched || _qtyTouched) && plan.existing != null;
+                    final m = hasTarget ? store.measureById(plan.measureId) : null;
+                    final validUnit = m != null && m.unitId.isNotEmpty;
+                    final targetAmt = (hasTarget && validUnit) ? (m.amount * plan.qty) : null;
+                    final targetU = (hasTarget && validUnit) ? m.unitId : null;
+                    return _buildTodoComposerPreview(
+                      q,
+                      scheme,
+                      s,
+                      dueDate: plan.startAt,
+                      linkedActivity: plan.existing,
+                      targetAmount: targetAmt,
+                      targetUnit: targetU,
+                      onDateTap: () => _pickEntryDateTime(plan.startAt),
+                      onToggleOptions: _selectedActivity == null
+                          ? () => setState(() => _showOptions = !_showOptions)
+                          : null,
+                      optionsOpen: showOptions,
+                      showExplanation: true,
+                    );
+                  }(),
+                ] else ...[
+                  _ComposerPreview(
+                    text: _planText(plan),
+                    onToggleOptions: _selectedActivity == null
+                        ? () => setState(() => _showOptions = !_showOptions)
+                        : null,
+                    optionsOpen: showOptions,
+                    timeChip: InkWell(
+                      key: const Key('composer-time-chip'),
+                      onTap: () => _pickEntryDateTime(plan.startAt),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: scheme.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.access_time, size: 12, color: scheme.primary),
+                            const SizedBox(width: 3),
+                            Text(
+                              _formatTimeChip(plan.startAt, endDt: plan.endAt, isTr: s.isTr),
+                              style: TextStyle(
+                                fontSize: AppFont.micro,
+                                color: scheme.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                if (willCompleteTodos.isNotEmpty)
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final willComplete in willCompleteTodos)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 6, bottom: 4),
-                          child: Row(
-                            children: [
-                              Icon(Icons.check_circle_outline, size: 14, color: scheme.primary),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  s.isTr
-                                      ? 'Bu kayıt "${willComplete.title}" yapılacağını tamamlar'
-                                      : 'This entry completes "${willComplete.title}"',
-                                  style: TextStyle(
-                                    fontSize: AppFont.micro,
-                                    color: scheme.primary,
-                                    fontWeight: FontWeight.w600,
+                  if (willCompleteTodos.isNotEmpty)
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final willComplete in willCompleteTodos)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6, bottom: 4),
+                            child: Row(
+                              children: [
+                                Icon(Icons.check_circle_outline, size: 14, color: scheme.primary),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    s.isTr
+                                        ? 'Bu kayıt "${willComplete.title}" yapılacağını tamamlar'
+                                        : 'This entry completes "${willComplete.title}"',
+                                    style: TextStyle(
+                                      fontSize: AppFont.micro,
+                                      color: scheme.primary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                ],
               ],
 
               Row(
@@ -1111,12 +1259,12 @@ class _TodayViewState extends State<_TodayView> {
                     ),
                   IconButton.filled(
                     key: const Key('composer-submit'),
-                    tooltip: _isTodoMode ? (s.isTr ? 'Yapılacak ekle' : 'Add to-do') : s.logButton,
+                    tooltip: (_isTodoMode || _isFuturePlan(plan)) ? (s.isTr ? 'Yapılacak ekle' : 'Add to-do') : s.logButton,
                     style: IconButton.styleFrom(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     icon: Icon(
-                      _isTodoMode ? Icons.checklist_rounded : Icons.check_rounded,
+                      (_isTodoMode || _isFuturePlan(plan)) ? Icons.checklist_rounded : Icons.check_rounded,
                       size: 22,
                     ),
                     onPressed: ((q.isNotEmpty || _selectedActivity != null) && !_isSubmitting) ? _onSubmitPressed : null,
