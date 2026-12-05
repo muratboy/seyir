@@ -96,6 +96,62 @@ double matchScore(String q, String n) {
   return 0;
 }
 
+final _mentionTokenRe = RegExp(r'\p{L}+|\p{N}+', unicode: true);
+final _letterTokenRe = RegExp(r'^\p{L}+$', unicode: true);
+
+bool _mentionWordMatches(String textWord, String nameWord) {
+  if (textWord == nameWord) return true;
+  // 4 harften kısa adlarda ek toleransı uygulanmaz ("sunum" -> "su", "çaydanlık" -> "çay" olmasın).
+  if (nameWord.length < 4 || !_letterTokenRe.hasMatch(nameWord)) return false;
+  if (!_letterTokenRe.hasMatch(textWord)) return false;
+  final extra = textWord.length - nameWord.length;
+  return extra > 0 && extra <= 3 && textWord.startsWith(nameWord);
+}
+
+/// Normalize edilmiş [text] cümlesinde normalize edilmiş aktivite [name] adının geçip geçmediğini puanlar.
+///
+/// Yalnızca öneri listesi içindir; tam ad ve önek eşleşmelerinin (≥65) altında kalır.
+/// - Boşluk ve noktalama ayırıcıdır; sayılar harflerden ayrı kelime olarak bölünür.
+/// - Tam kelime eşleşmesi her zaman geçerlidir; en az 4 harfli ad kelimelerinde sonda en fazla 3 harf
+///   ek toleransı tanınır ("koşuya" -> "koşu", "kahveyi" -> "kahve").
+/// - Üst düzey (50–60): adın tüm kelimeleri metinde aynı sırayla ve ardışık eşleşir.
+/// - Alt düzey (35): çok kelimeli adlarda en az 3 harfli bir ad kelimesi metinde eşleşir.
+double nameMentionScore(String text, String name) {
+  if (text.isEmpty || name.isEmpty) return 0;
+  final textWords = _mentionTokenRe.allMatches(text).map((m) => m.group(0)!).toList();
+  final nameWords = _mentionTokenRe.allMatches(name).map((m) => m.group(0)!).toList();
+  if (textWords.isEmpty || nameWords.isEmpty) return 0;
+
+  if (textWords.length >= nameWords.length) {
+    final limit = textWords.length - nameWords.length;
+    for (var i = 0; i <= limit; i++) {
+      var allMatch = true;
+      for (var j = 0; j < nameWords.length; j++) {
+        if (!_mentionWordMatches(textWords[i + j], nameWords[j])) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        final nameChars = nameWords.fold<int>(0, (sum, w) => sum + w.length);
+        final lengthBonus = min(10.0, (nameWords.length - 1) * 3.0 + nameChars * 0.2);
+        return 50.0 + lengthBonus;
+      }
+    }
+  }
+
+  if (nameWords.length > 1) {
+    for (final nw in nameWords) {
+      if (nw.length < 3 || !_letterTokenRe.hasMatch(nw)) continue;
+      if (textWords.any((tw) => _mentionWordMatches(tw, nw))) {
+        return 35.0;
+      }
+    }
+  }
+
+  return 0;
+}
+
 /// Binlik ayraçları ve ondalık sayıları çözümler.
 /// - Nokta: ilk basamağı sıfır olmayan 1–3 basamak ve ardından bir ya da daha çok ".ddd" grubu binlik yazımdır
 ///   ("1.000" -> 1000, "10.000" -> 10000, "1.234,5" -> 1234.5). Her iki dilde geçerlidir.

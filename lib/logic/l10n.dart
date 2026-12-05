@@ -32,9 +32,7 @@ class AppStrings {
       isTr ? const ['Su', 'Kahve', 'Yürüyüş', 'Kitap okuma'] : const ['Water', 'Coffee', 'Walk', 'Reading'];
 
   // Composer preview: what the submit button is about to do
-  String get startTimerAction => isTr ? 'Sayacı Başlat' : 'Start Timer';
   String get newActivityMark => isTr ? 'yeni aktivite' : 'new activity';
-  String get timerNoteTitle => isTr ? 'Sayaç Notu' : 'Timer Note';
   String get selectMeasure => isTr ? 'Ölçü / Miktar Seçeneği' : 'Measure / Option';
   String get quantity => isTr ? 'Miktar' : 'Quantity';
   String get noteHint => isTr ? 'Not (isteğe bağlı)...' : 'Note (optional)...';

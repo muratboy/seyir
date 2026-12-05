@@ -1135,11 +1135,6 @@ class AppStore extends ChangeNotifier {
     return null;
   }
 
-  String measureLabel(Measure m) {
-    final u = unit(m.unitId);
-    return '${m.name} (${fmtNum(m.amount)} ${u.symbol})';
-  }
-
   /// Bu kayıtla daha önce kullanılan ölçüler (sık kullanılan önce) ve diğerleri.
   (List<Measure>, List<Measure>) measuresFor(int? activityId) {
     final st = activityId == null ? null : stats[activityId];
@@ -1218,7 +1213,7 @@ class AppStore extends ChangeNotifier {
     if (q.isEmpty) return timeBasedSuggestions(now: currentTime, limit: limit);
     final scored = <(Activity, double)>[];
     for (final a in activities.values.where((a) => !a.isArchived)) {
-      var s = matchScore(q, a.norm);
+      var s = max(matchScore(q, a.norm), nameMentionScore(q, a.norm));
       if (s <= 0) continue;
       final st = stats[a.id];
       if (st != null) s += min(10, log(1 + st.count) * 2 + st.recent * 0.3);
@@ -4426,23 +4421,6 @@ class AppStore extends ChangeNotifier {
     return isTr
         ? '$count eski kayıt varsayılan ölçüyle düzeltildi; öncesinin yedeği alındı (Ayarlar › Yedekleme & Raporlama › Yerel Yedekler)'
         : '$count old unmeasured entries updated with default measure; backup saved before changes (Settings › Backup & Reports › Local Backups)';
-  }
-
-  /// Süreli aktivitelerdeki ölçüsüz kayıt sayısını ve şu an nasıl sayıldıklarını raporlamak için yardımcı sayaç.
-  int countUnmeasuredDurationEntries() {
-    int count = 0;
-    for (final e in entries) {
-      if (e.measureId != null || e.value != null) continue;
-      if (!activities.containsKey(e.activityId)) continue;
-      final act = activities[e.activityId]!;
-      final defM = defaultMeasureFor(act.id);
-      final dim = defM != null ? unit(defM.unitId).dim : null;
-      final format = activityFormat(act.id);
-      if (dim == 'time' || format == ActivityFormat.duration) {
-        count++;
-      }
-    }
-    return count;
   }
 
   // ---------------------------------------------------------------- yol haritaları (roadmaps)
