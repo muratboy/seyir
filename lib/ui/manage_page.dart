@@ -801,7 +801,11 @@ class _ManagePageState extends State<ManagePage> {
 
   /// "Sayaç alarmı açık · 1 hatırlatıcı açık"
   String _notificationSummary(AppStrings s) {
-    final reminders = [store.waterReminderEnabled, store.dailySummaryReminderEnabled].where((on) => on).length;
+    final reminders = [
+      store.todoRemindersEnabled,
+      store.waterReminderEnabled,
+      store.dailySummaryReminderEnabled,
+    ].where((on) => on).length;
     final alarm = store.timerSoundEnabled
         ? (s.isTr ? 'Sayaç alarmı açık' : 'Timer alarm on')
         : (s.isTr ? 'Sayaç alarmı kapalı' : 'Timer alarm off');

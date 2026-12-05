@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -6,6 +8,7 @@ import '../../data/store.dart';
 import '../../logic/format.dart';
 import '../../logic/l10n.dart';
 import '../../logic/text_match.dart';
+import '../../services/notification_service.dart';
 import '../app_font.dart';
 import '../common.dart';
 
@@ -45,6 +48,7 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
   final FocusNode _focusNode = FocusNode();
 
   DateTime? _selectedDate;
+  TimeOfDay? _selectedTime;
   Activity? _linkedActivity;
   String? _targetUnit;
   bool _isSaving = false;
@@ -79,6 +83,16 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
     }
   }
 
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _selectedTime ?? const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _selectedTime = picked);
+    unawaited(NotificationService.ensureTodoReminderPermission());
+  }
+
   Future<void> _pickActivity() async {
     final s = strings.value;
     final act = await showActivityPicker(
@@ -101,6 +115,9 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
     _isSaving = true;
     try {
       final dueDateStr = _selectedDate != null ? DateFormat('yyyy-MM-dd').format(_selectedDate!) : null;
+      final dueTimeStr = (dueDateStr != null && _selectedTime != null)
+          ? formatDueTime(_selectedTime!.hour, _selectedTime!.minute)
+          : null;
       final amountText = _amountController.text.trim();
       final parsedAmount = (_linkedActivity != null && amountText.isNotEmpty) ? parseNum(amountText) : null;
       final targetAmount = (parsedAmount != null && parsedAmount > 0) ? parsedAmount : null;
@@ -113,6 +130,7 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
         title: title,
         createdAt: DateTime.now().millisecondsSinceEpoch,
         dueDate: dueDateStr,
+        dueTime: dueTimeStr,
         targetAmount: targetAmount,
         targetUnit: targetUnit,
       );
@@ -129,6 +147,7 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
       _amountController.clear();
       setState(() {
         _selectedDate = null;
+        _selectedTime = null;
         _linkedActivity = null;
         _targetUnit = null;
       });
@@ -177,7 +196,8 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
         color: Theme.of(context).scaffoldBackgroundColor,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -240,7 +260,10 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
                 label: Text(s.isTr ? 'Bugün' : 'Today'),
                 selected: _selectedDate != null && sameDay(_selectedDate!, today),
                 onSelected: (sel) {
-                  setState(() => _selectedDate = sel ? today : null);
+                  setState(() {
+                    _selectedDate = sel ? today : null;
+                    if (_selectedDate == null) _selectedTime = null;
+                  });
                 },
               ),
               FilterChip(
@@ -248,7 +271,10 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
                 label: Text(s.isTr ? 'Yarın' : 'Tomorrow'),
                 selected: _selectedDate != null && sameDay(_selectedDate!, tomorrow),
                 onSelected: (sel) {
-                  setState(() => _selectedDate = sel ? tomorrow : null);
+                  setState(() {
+                    _selectedDate = sel ? tomorrow : null;
+                    if (_selectedDate == null) _selectedTime = null;
+                  });
                 },
               ),
               FilterChip(
@@ -256,7 +282,10 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
                 label: Text(s.isTr ? 'Hafta sonu' : 'Weekend'),
                 selected: _selectedDate != null && sameDay(_selectedDate!, weekend),
                 onSelected: (sel) {
-                  setState(() => _selectedDate = sel ? weekend : null);
+                  setState(() {
+                    _selectedDate = sel ? weekend : null;
+                    if (_selectedDate == null) _selectedTime = null;
+                  });
                 },
               ),
               Builder(builder: (c) {
@@ -271,7 +300,10 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
                     label: Text(DateFormat.MMMd(s.isTr ? 'tr_TR' : 'en_US').format(_selectedDate!)),
                     selected: true,
                     onPressed: _pickCustomDate,
-                    onDeleted: () => setState(() => _selectedDate = null),
+                    onDeleted: () => setState(() {
+                      _selectedDate = null;
+                      _selectedTime = null;
+                    }),
                   );
                 }
 
@@ -281,6 +313,23 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
                   onPressed: _pickCustomDate,
                 );
               }),
+              if (_selectedDate != null)
+                if (_selectedTime != null)
+                  InputChip(
+                    key: const Key('quick-add-time-chip'),
+                    avatar: const Icon(Icons.access_time, size: 16),
+                    label: Text(formatDueTime(_selectedTime!.hour, _selectedTime!.minute)),
+                    selected: true,
+                    onPressed: _pickTime,
+                    onDeleted: () => setState(() => _selectedTime = null),
+                  )
+                else
+                  ActionChip(
+                    key: const Key('quick-add-time-chip'),
+                    avatar: const Icon(Icons.access_time, size: 16),
+                    label: Text(s.isTr ? 'Saat ekle' : 'Add time'),
+                    onPressed: _pickTime,
+                  ),
               if (_linkedActivity != null)
                 InputChip(
                   avatar: Text(_linkedActivity!.emoji ?? '🔹'),
@@ -360,6 +409,7 @@ class _TodoQuickAddSheetState extends State<TodoQuickAddSheet> {
             onPressed: _isSaving ? null : _save,
           ),
         ],
+      ),
       ),
     );
   }

@@ -63,9 +63,9 @@ class _TodayTodosCardState extends State<TodayTodosCard> {
           }
         }
 
-        // Sıralama
-        overdue.sort((a, b) => (a.dueDate ?? '').compareTo(b.dueDate ?? ''));
-        today.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        // Sıralama (aynı günde saatliler önce, saat sırasıyla)
+        overdue.sort(compareTodosBySchedule);
+        today.sort(compareTodosBySchedule);
         dateless.sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
         // En çok 3 satır: gecikmişler + bugünküler; yer kalırsa tarihsizler

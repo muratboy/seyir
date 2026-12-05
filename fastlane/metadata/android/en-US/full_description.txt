@@ -9,7 +9,7 @@ Journal
 
 To-dos
 • A to-do linked to an activity progresses with that activity's entries (e.g. 60 min of cardio)
-• A home-screen widget of its own
+• Optional time reminders and a home-screen widget of their own
 
 Goals
 • Daily, weekly, monthly and all-time goals and limits

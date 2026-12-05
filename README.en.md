@@ -17,7 +17,7 @@ The screenshots show the Turkish interface; the language can be switched to Engl
 ## Features
 
 - **Journal:** quick activity search and measure/amount picker with a live preview of what will be saved, shortcuts and routines, voice dictation, stopwatch / countdown / pomodoro, the day's timeline, sleep and step tracking.
-- **To-dos:** a to-do linked to an activity progresses with that activity's entries (e.g. 60 min of cardio); to-dos have their own home-screen widget.
+- **To-dos:** a to-do linked to an activity progresses with that activity's entries (e.g. 60 min of cardio); optional time reminders and their own home-screen widget.
 - **Goals:** daily, weekly, monthly and all-time goals and limits, streaks and a heatmap for habits, roadmaps (added by hand, from a shared https link, or with AI: through a ready-made prompt template or your own API key). Roadmap steps can be linked to an activity: the activity's entries advance the step, and the step completes itself once its target is reached.
 - **Stats:** day / week / month / year views, comparison with the previous period, category breakdown.
 - **Settings:** theme and language (Turkish / English), activity and unit management, notifications and reminders, home-screen widgets, JSON backup (including an automatic daily local backup), PDF and CSV export, AI provider (Gemini, OpenAI, OpenRouter).

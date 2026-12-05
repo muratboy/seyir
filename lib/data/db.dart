@@ -239,12 +239,14 @@ class AppDb {
       note TEXT,
       created_at INTEGER NOT NULL,
       due_date TEXT,
+      due_time TEXT,
       target_amount REAL,
       target_unit TEXT,
       done_at INTEGER,
       manual_state TEXT,
       sort_order INTEGER NOT NULL DEFAULT 0)''');
     await ensureColumn(db, 'todos', 'target_unit', 'TEXT');
+    await ensureColumn(db, 'todos', 'due_time', 'TEXT');
     await db.execute('''CREATE TABLE IF NOT EXISTS todo_links(
       todo_id INTEGER NOT NULL,
       activity_id INTEGER NOT NULL,

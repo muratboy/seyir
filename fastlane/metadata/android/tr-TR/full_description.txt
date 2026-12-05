@@ -9,7 +9,7 @@ Günlük
 
 Yapılacaklar
 • Bir aktiviteye bağlanan yapılacak, o aktivitenin kayıtlarıyla ilerler (ör. 60 dk kardiyo)
-• Kendi ana ekran widget'ı
+• İsteğe bağlı saatli hatırlatma ve kendi ana ekran widget'ı
 
 Hedefler
 • Günlük, haftalık, aylık ve toplam hedefler ile limitler

@@ -51,6 +51,22 @@ int calendarDaysBetween(DateTime a, DateTime b) =>
     DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 String fmtTime(DateTime d) => DateFormat.Hm('tr_TR').format(d);
+
+/// Yapılacak saatini 24 saatlik "HH:mm" biçiminde yazar.
+String formatDueTime(int hour, int minute) =>
+    '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
+/// "HH:mm" metnini saat/dakika ikilisine çevirir; geçersizse null döner.
+({int hour, int minute})? parseDueTime(String? dueTime) {
+  if (dueTime == null) return null;
+  final parts = dueTime.trim().split(':');
+  if (parts.length != 2) return null;
+  final hour = int.tryParse(parts[0]);
+  final minute = int.tryParse(parts[1]);
+  if (hour == null || minute == null) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  return (hour: hour, minute: minute);
+}
 String fmtDate(DateTime d, {bool isTr = true}) =>
     DateFormat('d MMMM yyyy', isTr ? 'tr_TR' : 'en_US').format(d);
 String fmtDateShort(DateTime d, {bool isTr = true}) =>

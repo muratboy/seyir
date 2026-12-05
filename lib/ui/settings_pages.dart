@@ -157,6 +157,40 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     ),
                     const Divider(height: 1),
                     SwitchListTile(
+                      key: const Key('settings-todo-reminders-switch'),
+                      secondary: const Icon(Icons.event_available_outlined, color: Colors.indigo),
+                      title: Text(s.isTr ? 'Yapılacak hatırlatmaları' : 'To-do reminders'),
+                      subtitle: Text(
+                        store.todoRemindersEnabled
+                            ? (s.isTr
+                                ? 'Saati olan açık yapılacaklar için bildirim'
+                                : 'Notify on time for open to-dos with a time')
+                            : (s.isTr ? 'Kapalı' : 'Disabled'),
+                        style: const TextStyle(fontSize: AppFont.caption),
+                      ),
+                      value: store.todoRemindersEnabled,
+                      onChanged: (val) async {
+                        if (val) {
+                          final granted = await NotificationService.requestPermission();
+                          if (!granted) {
+                            if (context.mounted) {
+                              showSnack(
+                                context,
+                                s.isTr
+                                    ? 'Hatırlatma göstermek için bildirim izni gerekiyor.'
+                                    : 'Notification permission is needed to show reminders.',
+                              );
+                            }
+                            return;
+                          }
+                        }
+                        await store.setTodoRemindersEnabled(val);
+                        if (!mounted) return;
+                        setState(() {});
+                      },
+                    ),
+                    const Divider(height: 1),
+                    SwitchListTile(
                       secondary: const Icon(Icons.water_drop_outlined, color: Colors.blue),
                       title: Text(s.isTr ? 'Gün İçi Su Hatırlatıcısı' : 'Daily Hydration Reminder'),
                       subtitle: Text(

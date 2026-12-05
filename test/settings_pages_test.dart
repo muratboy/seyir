@@ -43,7 +43,7 @@ void main() {
     expect(find.text('Gün İçi Su Hatırlatıcısı'), findsNothing);
     expect(find.text('Uyku Takibi'), findsNothing);
     expect(find.text('Yerel Yedekler & Geçmiş'), findsNothing);
-    expect(find.text('Sayaç alarmı açık · 1 hatırlatıcı açık'), findsOneWidget);
+    expect(find.text('Sayaç alarmı açık · 2 hatırlatıcı açık'), findsOneWidget);
     expect(find.text('Adım sayar kapalı · uyku takibi kapalı'), findsOneWidget);
 
     // Health: what changes there shows in the summary on the way back.
@@ -63,12 +63,16 @@ void main() {
     expect(find.text('Gün İçi Su Hatırlatıcısı'), findsOneWidget);
     expect(find.text('Su Testi'), findsNothing);
     expect(find.text('Alarm Testi (3s)'), findsNothing);
+    await tester.tap(find.text('Yapılacak hatırlatmaları'));
+    await _settle(tester);
+    expect(store.todoRemindersEnabled, isFalse);
     await tester.scrollUntilVisible(find.text('Bildirimi Dene'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Bildirimi Dene'));
     await _settle(tester);
     expect(find.text('3 saniye içinde bir deneme bildirimi gelecek.'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(find.text('Sayaç alarmı açık · 1 hatırlatıcı açık'), findsOneWidget);
 
     // Backups and reports.
     await tester.tap(find.text('Yedekleme & Raporlama'));

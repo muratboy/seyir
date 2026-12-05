@@ -79,21 +79,12 @@ class _TodosViewState extends State<TodosView> {
           }
         }
 
-        // Sıralamalar
-        overdue.sort((a, b) {
-          final c = (a.dueDate ?? '').compareTo(b.dueDate ?? '');
-          return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
-        });
-        today.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        tomorrow.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-        thisWeek.sort((a, b) {
-          final c = (a.dueDate ?? '').compareTo(b.dueDate ?? '');
-          return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
-        });
-        later.sort((a, b) {
-          final c = (a.dueDate ?? '').compareTo(b.dueDate ?? '');
-          return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
-        });
+        // Sıralamalar (aynı günde saatliler önce, saat sırasıyla)
+        overdue.sort(compareTodosBySchedule);
+        today.sort(compareTodosBySchedule);
+        tomorrow.sort(compareTodosBySchedule);
+        thisWeek.sort(compareTodosBySchedule);
+        later.sort(compareTodosBySchedule);
         dateless.sort((a, b) => a.createdAt.compareTo(b.createdAt));
         completed.sort((a, b) => (b.doneAt ?? 0).compareTo(a.doneAt ?? 0));
 

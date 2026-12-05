@@ -10,6 +10,7 @@ import '../data/store.dart';
 import '../logic/format.dart';
 import '../logic/l10n.dart';
 import '../logic/text_match.dart';
+import '../services/notification_service.dart';
 import 'common.dart';
 import 'components/active_timer_card.dart';
 import 'components/today_summary_card.dart';
@@ -249,6 +250,7 @@ class _TodayViewState extends State<_TodayView> {
   /// Giriş kutusunda yapılacak modunun seçili olup olmadığı (Kayıt | Yapılacak).
   bool _isTodoMode = false;
   DateTime? _todoDueDate;
+  TimeOfDay? _todoDueTime;
   Activity? _todoLinkedActivity;
 
   // Kullanıcı seçiciye dokunduysa oradaki değer geçerli olur (bilerek ölçüsüz bırakma dahil).
@@ -276,6 +278,7 @@ class _TodayViewState extends State<_TodayView> {
       setState(() {
         _isTodoMode = false;
         _todoDueDate = null;
+        _todoDueTime = null;
         _todoLinkedActivity = null;
       });
     }
@@ -363,6 +366,7 @@ class _TodayViewState extends State<_TodayView> {
       _showOptions = false;
       _isTodoMode = false;
       _todoDueDate = null;
+      _todoDueTime = null;
       _todoLinkedActivity = null;
       _measureTouched = false;
       _qtyTouched = false;
@@ -476,6 +480,16 @@ class _TodayViewState extends State<_TodayView> {
     setState(() => _todoDueDate = pickedDate);
   }
 
+  Future<void> _pickTodoTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _todoDueTime ?? const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _todoDueTime = picked);
+    unawaited(NotificationService.ensureTodoReminderPermission());
+  }
+
   Future<void> _pickTodoActivity() async {
     final s = strings.value;
     final act = await showActivityPicker(
@@ -509,21 +523,26 @@ class _TodayViewState extends State<_TodayView> {
     }
   }
 
-  String _formatDateChip(DateTime dt, {required bool isTr}) {
+  String _formatDateChip(DateTime dt, {String? dueTime, required bool isTr}) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final targetDay = DateTime(dt.year, dt.month, dt.day);
     final diffDays = calendarDaysBetween(today, targetDay);
 
+    final String datePart;
     if (diffDays == 0) {
-      return isTr ? 'Bugün' : 'Today';
+      datePart = isTr ? 'Bugün' : 'Today';
     } else if (diffDays == 1) {
-      return isTr ? 'Yarın' : 'Tomorrow';
+      datePart = isTr ? 'Yarın' : 'Tomorrow';
     } else if (diffDays == -1) {
-      return isTr ? 'Dün' : 'Yesterday';
+      datePart = isTr ? 'Dün' : 'Yesterday';
     } else {
-      return DateFormat('d MMM', isTr ? 'tr' : 'en').format(dt);
+      datePart = DateFormat('d MMM', isTr ? 'tr' : 'en').format(dt);
     }
+    if (dueTime != null && dueTime.isNotEmpty) {
+      return '$datePart $dueTime';
+    }
+    return datePart;
   }
 
   /// Önizleme satırının metni: "💧 Su: 1 Su bardağı · 200 ml eklenecek", "Yüzme (yeni aktivite) eklenecek".
@@ -562,11 +581,15 @@ class _TodayViewState extends State<_TodayView> {
 
       if (_isTodoMode) {
         if (q.isEmpty) return;
+        final dueTimeStr = (_todoDueDate != null && _todoDueTime != null)
+            ? formatDueTime(_todoDueTime!.hour, _todoDueTime!.minute)
+            : null;
         final batchRes = await store.saveBatch(
           todos: [
             BatchTodoInput(
               title: q,
               dueDate: _todoDueDate,
+              dueTime: dueTimeStr,
               linkedActivityId: _todoLinkedActivity?.id,
             ),
           ],
@@ -600,12 +623,14 @@ class _TodayViewState extends State<_TodayView> {
             BatchTodoInput(
               title: q,
               dueDate: DateTime(plan.startAt.year, plan.startAt.month, plan.startAt.day),
+              dueTime: formatDueTime(plan.startAt.hour, plan.startAt.minute),
               linkedActivityId: plan.existing?.id,
               targetAmount: targetAmount,
               targetUnit: targetUnit,
             ),
           ],
         );
+        unawaited(NotificationService.ensureTodoReminderPermission());
         if (batchRes.todos.isNotEmpty && mounted) {
           showSnack(
             context,
@@ -688,11 +713,15 @@ class _TodayViewState extends State<_TodayView> {
     ColorScheme scheme,
     AppStrings s, {
     DateTime? dueDate,
+    String? dateChipTime,
+    String? dueTime,
     Activity? linkedActivity,
     double? targetAmount,
     String? targetUnit,
     VoidCallback? onDateTap,
     VoidCallback? onClearDate,
+    VoidCallback? onTimeTap,
+    VoidCallback? onClearTime,
     VoidCallback? onActivityTap,
     VoidCallback? onClearActivity,
     VoidCallback? onToggleOptions,
@@ -702,7 +731,7 @@ class _TodayViewState extends State<_TodayView> {
     final isTr = s.isTr;
     final effDueDate = dueDate ?? _todoDueDate;
     final dateText = effDueDate != null
-        ? _formatDateChip(effDueDate, isTr: isTr)
+        ? _formatDateChip(effDueDate, dueTime: dateChipTime, isTr: isTr)
         : (isTr ? 'Tarihsiz' : 'No date');
     final effActivity = linkedActivity ?? _todoLinkedActivity;
 
@@ -758,6 +787,7 @@ class _TodayViewState extends State<_TodayView> {
                       if (onClearDate != null && effDueDate != null) ...[
                         const SizedBox(width: 3),
                         GestureDetector(
+                          key: const Key('composer-todo-date-clear'),
                           onTap: onClearDate,
                           child: Icon(Icons.close, size: 12, color: scheme.primary),
                         ),
@@ -766,6 +796,48 @@ class _TodayViewState extends State<_TodayView> {
                   ),
                 ),
               ),
+              if (onTimeTap != null && effDueDate != null)
+                InkWell(
+                  key: const Key('composer-todo-time-chip'),
+                  onTap: onTimeTap,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: dueTime != null
+                          ? scheme.primary.withValues(alpha: 0.12)
+                          : scheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.access_time,
+                          size: 12,
+                          color: dueTime != null ? scheme.primary : scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          dueTime ?? (isTr ? 'Saat ekle' : 'Add time'),
+                          style: TextStyle(
+                            fontSize: AppFont.micro,
+                            color: dueTime != null ? scheme.primary : scheme.onSurfaceVariant,
+                            fontWeight: dueTime != null ? FontWeight.w600 : FontWeight.normal,
+                          ),
+                        ),
+                        if (onClearTime != null && dueTime != null) ...[
+                          const SizedBox(width: 3),
+                          GestureDetector(
+                            key: const Key('composer-todo-time-clear'),
+                            onTap: onClearTime,
+                            child: Icon(Icons.close, size: 12, color: scheme.primary),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               if (effActivity != null || onActivityTap != null)
                 InkWell(
                   onTap: onActivityTap,
@@ -1105,8 +1177,16 @@ class _TodayViewState extends State<_TodayView> {
                   q,
                   scheme,
                   s,
+                  dueTime: _todoDueTime != null
+                      ? formatDueTime(_todoDueTime!.hour, _todoDueTime!.minute)
+                      : null,
                   onDateTap: _pickTodoDate,
-                  onClearDate: () => setState(() => _todoDueDate = null),
+                  onClearDate: () => setState(() {
+                    _todoDueDate = null;
+                    _todoDueTime = null;
+                  }),
+                  onTimeTap: _pickTodoTime,
+                  onClearTime: () => setState(() => _todoDueTime = null),
                   onActivityTap: _pickTodoActivity,
                   onClearActivity: () => setState(() => _todoLinkedActivity = null),
                   showExplanation: false,
@@ -1124,6 +1204,7 @@ class _TodayViewState extends State<_TodayView> {
                       scheme,
                       s,
                       dueDate: plan.startAt,
+                      dateChipTime: formatDueTime(plan.startAt.hour, plan.startAt.minute),
                       linkedActivity: plan.existing,
                       targetAmount: targetAmt,
                       targetUnit: targetU,
@@ -1227,6 +1308,7 @@ class _TodayViewState extends State<_TodayView> {
                           if (text.trim().isEmpty) {
                             _isTodoMode = false;
                             _todoDueDate = null;
+                            _todoDueTime = null;
                             _todoLinkedActivity = null;
                           }
                           if (_selectedActivity != null && _selectedActivity!.name != text) {

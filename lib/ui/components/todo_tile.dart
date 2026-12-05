@@ -27,7 +27,7 @@ class TodoTile extends StatefulWidget {
     this.dense = false,
   });
 
-  static String formatDueLabel(String? dueDate, bool isTr, {DateTime? now}) {
+  static String formatDueLabel(String? dueDate, bool isTr, {String? dueTime, DateTime? now}) {
     if (dueDate == null || dueDate.isEmpty) return '';
     final refNow = now ?? DateTime.now();
     final today = DateTime(refNow.year, refNow.month, refNow.day);
@@ -36,16 +36,26 @@ class TodoTile extends StatefulWidget {
     final dueDay = DateTime(due.year, due.month, due.day);
 
     final diff = calendarDaysBetween(today, dueDay);
-    if (diff == 0) return isTr ? 'bugün' : 'today';
-    if (diff == 1) return isTr ? 'yarın' : 'tomorrow';
-    if (diff == -1) return isTr ? 'dün' : 'yesterday';
-    if (diff < -1) return isTr ? '${-diff} gün gecikti' : '${-diff} days overdue';
-    if (diff <= 6) {
+    final String datePart;
+    if (diff == 0) {
+      datePart = isTr ? 'bugün' : 'today';
+    } else if (diff == 1) {
+      datePart = isTr ? 'yarın' : 'tomorrow';
+    } else if (diff == -1) {
+      datePart = isTr ? 'dün' : 'yesterday';
+    } else if (diff < -1) {
+      datePart = isTr ? '${-diff} gün gecikti' : '${-diff} days overdue';
+    } else if (diff <= 6) {
       final pattern = DateFormat.E(isTr ? 'tr_TR' : 'en_US');
-      return pattern.format(due);
+      datePart = pattern.format(due);
+    } else {
+      final pattern = DateFormat.MMMd(isTr ? 'tr_TR' : 'en_US');
+      datePart = pattern.format(due);
     }
-    final pattern = DateFormat.MMMd(isTr ? 'tr_TR' : 'en_US');
-    return pattern.format(due);
+    if (dueTime != null && dueTime.isNotEmpty) {
+      return '$datePart $dueTime';
+    }
+    return datePart;
   }
 
   static int? dueDiffDays(String? dueDate, {DateTime? now}) {
@@ -80,7 +90,8 @@ class _TodoTileState extends State<TodoTile> with SingleTickerProviderStateMixin
     super.dispose();
   }
 
-  String _formatDueLabel(String? dueDate, bool isTr) => TodoTile.formatDueLabel(dueDate, isTr);
+  String _formatDueLabel(String? dueDate, bool isTr, {String? dueTime}) =>
+      TodoTile.formatDueLabel(dueDate, isTr, dueTime: dueTime);
 
   Future<void> _handleCheckTap(BuildContext context, TodoProgress progress) async {
     if (_isToggling) return;
@@ -144,8 +155,11 @@ class _TodoTileState extends State<TodoTile> with SingleTickerProviderStateMixin
     final isDueToday = widget.todo.dueDate == todayStr && !isDone;
 
     final diff = TodoTile.dueDiffDays(widget.todo.dueDate);
+    final hasDueTime = widget.todo.dueTime != null && widget.todo.dueTime!.isNotEmpty;
     final shouldHideDue = !isOverdue && diff != null && (widget.hiddenDueDiffs?.contains(diff) ?? false);
-    final dueLabel = shouldHideDue ? '' : _formatDueLabel(widget.todo.dueDate, s.isTr);
+    final dueLabel = shouldHideDue
+        ? (hasDueTime ? widget.todo.dueTime! : '')
+        : _formatDueLabel(widget.todo.dueDate, s.isTr, dueTime: widget.todo.dueTime);
 
     return Dismissible(
       key: Key('todo_${widget.todo.id}'),
@@ -190,14 +204,17 @@ class _TodoTileState extends State<TodoTile> with SingleTickerProviderStateMixin
           await store.postponeTodo(widget.todo.id);
           widget.onPostponed?.call();
           if (context.mounted) {
+            final dueWithTime = widget.todo.dueTime != null && widget.todo.dueTime!.isNotEmpty
+                ? '${widget.todo.dueDate} ${widget.todo.dueTime}'
+                : '${widget.todo.dueDate}';
             ScaffoldMessenger.of(context).hideCurrentSnackBar();
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 duration: const Duration(seconds: 3),
                 content: Text(
                   s.isTr
-                      ? '"${widget.todo.title}" ertelendi (${widget.todo.dueDate})'
-                      : '"${widget.todo.title}" postponed to ${widget.todo.dueDate}',
+                      ? '"${widget.todo.title}" ertelendi ($dueWithTime)'
+                      : '"${widget.todo.title}" postponed to $dueWithTime',
                 ),
               ),
             );

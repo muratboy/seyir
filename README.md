@@ -15,7 +15,7 @@ Günlük aktivitelerini, alışkanlıklarını ve hedeflerini takip eden, çevri
 ## Neler yapar
 
 - **Günlük:** hızlı aktivite araması ve ölçü/miktar seçicisiyle kayıt (kaydetmeden önce ne ekleneceğini gösteren önizlemeyle), sık yapılanlar ve rutinler, sesle yazdırma, kronometre / geri sayım / pomodoro, günün akışı, uyku ve adım takibi.
-- **Yapılacaklar:** bir aktiviteye bağlanan yapılacak, o aktivitenin kayıtlarıyla ilerler (ör. 60 dk kardiyo); yapılacakların kendi ana ekran widget'ı var.
+- **Yapılacaklar:** bir aktiviteye bağlanan yapılacak, o aktivitenin kayıtlarıyla ilerler (ör. 60 dk kardiyo); isteğe bağlı saatli hatırlatma ve kendi ana ekran widget'ı var.
 - **Hedefler:** günlük, haftalık, aylık ve toplam hedefler ile limitler, alışkanlıklar için seri ve ısı haritası, yol haritaları (elle, paylaşılan bir https bağlantısından ya da yapay zekâyla: hazır istem kalıbıyla veya kendi API anahtarınızla eklenir). Yol haritası adımları bir aktiviteye bağlanabilir: aktivitenin kayıtları adımı ilerletir, hedefe ulaşılınca adım kendiliğinden tamamlanır.
 - **İstatistik:** gün / hafta / ay / yıl görünümleri, önceki dönemle karşılaştırma, kategori dağılımı.
 - **Ayarlar:** tema ve dil (Türkçe / İngilizce), aktivite ve ölçü yönetimi, bildirimler ve hatırlatıcılar, ana ekran widget'ları, JSON yedek (günlük otomatik yerel yedek dahil), PDF ve CSV dışa aktarma, yapay zekâ sağlayıcısı (Gemini, OpenAI, OpenRouter).

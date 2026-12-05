@@ -124,6 +124,7 @@ Future<void> seedSampleData() async {
       title: 'Çok uzun başlık: haftalık toplantı notlarını düzenle, sunum slaytlarını hazırla ve ekip liderine e-posta gönder',
       createdAt: at(0, 14).millisecondsSinceEpoch,
       dueDate: todayStr,
+      dueTime: '18:30',
       targetAmount: 50,
     ),
     activityIds: [ders.id],

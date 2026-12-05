@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -7,9 +8,70 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../data/models.dart';
 import '../data/store.dart';
+import '../logic/format.dart';
 import '../logic/l10n.dart';
 import '../widget_sync.dart';
 import 'store_sync.dart';
+
+/// Hatırlatma kurulması gereken açık yapılacakların kimlik -> yerel tetiklenme anı eşlemesini üretir.
+/// Tamamlanmış, tarihsiz, saatsiz, geçersiz tarih/saatli veya zamanı [now] anında ya da geçmişte olan
+/// yapılacaklar dışarıda bırakılır.
+/// Bağlı aktivitelerden türetilen tamamlanma durumunu kapsamak için isteğe bağlı [isCompleted]
+/// doğrulayıcısı (ör. `(t) => store.todoProgress(t).isCompleted`) geçirilebilir.
+Map<int, DateTime> todoReminderSchedule(
+  Iterable<Todo> todos, {
+  required DateTime now,
+  bool Function(Todo todo)? isCompleted,
+}) {
+  final result = <int, DateTime>{};
+  for (final todo in todos) {
+    if (todo.id <= 0) continue;
+    final completed = isCompleted != null ? isCompleted(todo) : todo.isCompleted;
+    if (completed) continue;
+
+    final dateStr = todo.dueDate?.trim();
+    final timeStr = todo.dueTime?.trim();
+    if (dateStr == null || dateStr.isEmpty || timeStr == null || timeStr.isEmpty) continue;
+
+    final dateParts = dateStr.split('-');
+    if (dateParts.length != 3) continue;
+    final year = int.tryParse(dateParts[0]);
+    final month = int.tryParse(dateParts[1]);
+    final day = int.tryParse(dateParts[2]);
+    if (year == null || month == null || day == null) continue;
+
+    final parsedTime = parseDueTime(timeStr);
+    if (parsedTime == null) continue;
+
+    final trigger = DateTime(year, month, day, parsedTime.hour, parsedTime.minute);
+    if (trigger.year != year || trigger.month != month || trigger.day != day) continue;
+    if (!trigger.isAfter(now)) continue;
+
+    result[todo.id] = trigger;
+  }
+  return result;
+}
+
+/// Yerel tetiklenme anını mutlak anı (epoch) koruyarak [tz.TZDateTime]'a çevirir.
+/// Arka plan isolate'larında `tz.local` işletim sistemi saat dilimine ayarlanamayıp UTC kalsa bile,
+/// `TZDateTime.from` mutlak anı koruduğu için hatırlatma yine beklenen yerel saatte tetiklenir.
+tz.TZDateTime todoReminderTzTarget(DateTime triggerAt) =>
+    tz.TZDateTime.from(triggerAt, tz.local);
+
+/// Yapılacak hatırlatmalarının bildirim katmanıyla etkileşimini soyutlar; testlerde gerçek platform
+/// çağrısı olmadan zamanlama ve iptal davranışını doğrulamak için kullanılır.
+@visibleForTesting
+abstract class TodoReminderBackend {
+  Future<List<int>> pendingIds();
+  Future<void> cancel(int id);
+  Future<void> schedule({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledAt,
+    required bool exact,
+  });
+}
 
 /// Arka planda bildirim aksiyon butonuna basıldığında çağrılan sistem callback'i
 @pragma('vm:entry-point')
@@ -111,6 +173,18 @@ class NotificationService {
             showBadge: false,
           ),
         );
+
+        // 6. Yapılacak Hatırlatmaları kanalı (Yüksek öncelikli, zamanında hatırlatma)
+        await androidImpl.createNotificationChannel(
+          AndroidNotificationChannel(
+            todoRemindersChannelId,
+            (_tr ? 'Yapılacak Hatırlatmaları' : 'To-do Reminders'),
+            description: (_tr
+                ? 'Saati belirlenen yapılacakların hatırlatma bildirimleri'
+                : 'Reminder notifications for scheduled to-dos'),
+            importance: Importance.high,
+          ),
+        );
       }
       _initialized = true;
     } catch (e) {
@@ -182,6 +256,7 @@ class NotificationService {
     if (changesStore) {
       StoreSync.notifyChanged();
       await WidgetSync.push();
+      await syncTodoReminders(store);
     }
   }
 
@@ -794,6 +869,189 @@ class NotificationService {
       await _plugin.cancel(_quickLogNotificationId);
     } catch (e) {
       debugPrint('Error cancelling quick log notification: $e');
+    }
+  }
+
+  static const String todoRemindersChannelId = 'takip_todo_reminders_channel';
+
+  /// Yapılacak hatırlatmalarının kimlik aralığı: 700000 .. 1699999 (700000 + todo.id).
+  /// Var olan diğer bildirimlerle çakışmaz (canlı sayaç 1001, hızlı kayıt 1002, limit 2001,
+  /// genel hatırlatma 3001, su 3101–3106, gün sonu 3200, uyku 3300, aktivite hatırlatıcıları
+  /// 4000+, deneme 9000, sayaç alarmları 10000+).
+  static const int todoReminderIdBase = 700000;
+  static const int todoReminderIdMax = 1699999;
+
+  static int todoReminderNotificationId(int todoId) => todoReminderIdBase + todoId;
+
+  static bool isTodoReminderNotificationId(int id) =>
+      id >= todoReminderIdBase && id <= todoReminderIdMax;
+
+  @visibleForTesting
+  static TodoReminderBackend? todoReminderBackendForTest;
+
+  static Timer? _todoSyncTimer;
+  static Future<void> _todoSyncTail = Future<void>.value();
+
+  /// Bekleyen ertelenmiş hatırlatma eşitleme zamanlayıcısını iptal eder.
+  static void cancelPendingTodoSync() {
+    _todoSyncTimer?.cancel();
+    _todoSyncTimer = null;
+  }
+
+  /// Yapılacağa saat eklendiğinde bildirim izni kapalıysa bir kez izin ister.
+  static Future<void> ensureTodoReminderPermission({AppStore? appStore}) async {
+    final s = appStore ?? store;
+    if (!s.todoRemindersEnabled) return;
+    if (kIsWeb || !Platform.isAndroid) return;
+    final enabled = await areNotificationsEnabled();
+    if (!enabled) {
+      await requestPermission();
+    }
+  }
+
+  /// Kısa ertelemeyle yapılacak hatırlatmalarını eşitler; art arda gelen store değişikliklerini birleştirir.
+  static void scheduleTodoRemindersSync(AppStore appStore) {
+    if (todoReminderBackendForTest == null && (kIsWeb || !Platform.isAndroid)) return;
+    _todoSyncTimer?.cancel();
+    _todoSyncTimer = Timer(const Duration(milliseconds: 200), () {
+      _todoSyncTimer = null;
+      unawaited(syncTodoReminders(appStore));
+    });
+  }
+
+  /// Saati olan açık yapılacakların hatırlatmalarını ayara ve mevcut duruma göre kurar veya iptal eder.
+  static Future<void> syncTodoReminders(AppStore appStore, {DateTime? now}) {
+    _todoSyncTimer?.cancel();
+    _todoSyncTimer = null;
+    final run = _todoSyncTail.then((_) => _syncTodoRemindersImpl(appStore, now: now));
+    _todoSyncTail = run.catchError((_) {});
+    return run;
+  }
+
+  static Future<void> _syncTodoRemindersImpl(AppStore appStore, {DateTime? now}) async {
+    final backend = todoReminderBackendForTest;
+    if (backend == null) {
+      if (kIsWeb || !Platform.isAndroid) return;
+      await init();
+    }
+
+    try {
+      final effectiveNow = now ?? DateTime.now();
+      final desired = appStore.todoRemindersEnabled
+          ? todoReminderSchedule(
+              appStore.todos,
+              now: effectiveNow,
+              isCompleted: (t) => appStore.todoProgress(t).isCompleted,
+            )
+          : const <int, DateTime>{};
+
+      final desiredNotifIds = <int>{};
+      for (final todoId in desired.keys) {
+        final notifId = todoReminderNotificationId(todoId);
+        if (isTodoReminderNotificationId(notifId)) {
+          desiredNotifIds.add(notifId);
+        }
+      }
+
+      final pendingIds = backend != null
+          ? await backend.pendingIds()
+          : (await _plugin.pendingNotificationRequests()).map((r) => r.id).toList();
+
+      for (final id in pendingIds) {
+        if (isTodoReminderNotificationId(id) && !desiredNotifIds.contains(id)) {
+          if (backend != null) {
+            await backend.cancel(id);
+          } else {
+            await _plugin.cancel(id);
+          }
+        }
+      }
+
+      if (!appStore.todoRemindersEnabled || desired.isEmpty) return;
+
+      final isTr = appStore.language == AppLanguage.tr;
+      final todoById = {for (final t in appStore.todos) t.id: t};
+      final androidDetails = backend == null
+          ? AndroidNotificationDetails(
+              todoRemindersChannelId,
+              (isTr ? 'Yapılacak Hatırlatmaları' : 'To-do Reminders'),
+              channelDescription: (isTr
+                  ? 'Saati belirlenen yapılacakların hatırlatma bildirimleri'
+                  : 'Reminder notifications for scheduled to-dos'),
+              importance: Importance.high,
+              priority: Priority.high,
+            )
+          : null;
+
+      for (final entry in desired.entries) {
+        final todo = todoById[entry.key];
+        if (todo == null) continue;
+        final notifId = todoReminderNotificationId(todo.id);
+        if (!isTodoReminderNotificationId(notifId)) continue;
+
+        final triggerAt = entry.value;
+        final timeText = todo.dueTime ?? formatDueTime(triggerAt.hour, triggerAt.minute);
+        var body = isTr ? 'Yapılacak · $timeText' : 'To-do · $timeText';
+        if (todo.targetAmount != null && todo.targetAmount! > 0) {
+          final progress = appStore.todoProgress(todo);
+          final sym = progress.unitSymbol ??
+              (todo.targetUnit != null && todo.targetUnit!.isNotEmpty
+                  ? appStore.unit(todo.targetUnit!).symbol
+                  : '');
+          final targetPart = '${fmtNum(todo.targetAmount!)}${sym.isNotEmpty ? ' $sym' : ''}';
+          body = '$body · $targetPart';
+        }
+
+        if (backend != null) {
+          try {
+            await backend.schedule(
+              id: notifId,
+              title: todo.title,
+              body: body,
+              scheduledAt: triggerAt,
+              exact: true,
+            );
+          } catch (_) {
+            await backend.schedule(
+              id: notifId,
+              title: todo.title,
+              body: body,
+              scheduledAt: triggerAt,
+              exact: false,
+            );
+          }
+        } else {
+          final tzTarget = todoReminderTzTarget(triggerAt);
+          final details = NotificationDetails(android: androidDetails);
+          try {
+            await _plugin.zonedSchedule(
+              notifId,
+              todo.title,
+              body,
+              tzTarget,
+              details,
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+              payload: 'todo_${todo.id}',
+            );
+          } catch (_) {
+            await _plugin.zonedSchedule(
+              notifId,
+              todo.title,
+              body,
+              tzTarget,
+              details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+              payload: 'todo_${todo.id}',
+            );
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Error syncing to-do reminders: $e');
     }
   }
 }

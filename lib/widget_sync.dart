@@ -7,6 +7,7 @@ import 'package:home_widget/home_widget.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
 import 'data/store.dart';
+import 'services/notification_service.dart';
 import 'services/store_sync.dart';
 
 const widgetProviderName = 'dev.takip.takip.TakipWidgetProvider';
@@ -129,4 +130,5 @@ Future<void> widgetBackgroundCallback(Uri? uri) async {
     StoreSync.notifyChanged();
   }
   await WidgetSync.push();
+  await NotificationService.syncTodoReminders(store);
 }

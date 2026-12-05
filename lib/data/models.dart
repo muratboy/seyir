@@ -353,6 +353,7 @@ class BatchEntryInput {
 class BatchTodoInput {
   final String title;
   final DateTime? dueDate;
+  final String? dueTime;
   final int? linkedActivityId;
   final double? targetAmount;
   final String? targetUnit;
@@ -360,6 +361,7 @@ class BatchTodoInput {
   const BatchTodoInput({
     required this.title,
     this.dueDate,
+    this.dueTime,
     this.linkedActivityId,
     this.targetAmount,
     this.targetUnit,
@@ -1133,6 +1135,7 @@ class Todo {
   String? note;
   int createdAt; // ms
   String? dueDate; // YYYY-MM-DD
+  String? dueTime; // HH:mm (24 saat)
   double? targetAmount;
   String? targetUnit;
   int? doneAt; // ms
@@ -1146,6 +1149,7 @@ class Todo {
     this.note,
     required this.createdAt,
     this.dueDate,
+    this.dueTime,
     this.targetAmount,
     this.targetUnit,
     this.doneAt,
@@ -1163,6 +1167,7 @@ class Todo {
       'note': note,
       'created_at': createdAt,
       'due_date': dueDate,
+      'due_time': dueTime,
       'target_amount': targetAmount,
       'target_unit': targetUnit,
       'done_at': doneAt,
@@ -1179,6 +1184,7 @@ class Todo {
         note: m['note'] as String?,
         createdAt: m['created_at'] as int,
         dueDate: m['due_date'] as String?,
+        dueTime: m['due_time'] as String?,
         targetAmount: (m['target_amount'] as num?)?.toDouble(),
         targetUnit: m['target_unit'] as String?,
         doneAt: m['done_at'] as int?,
@@ -1192,6 +1198,9 @@ class Todo {
     String? note,
     int? createdAt,
     String? dueDate,
+    String? dueTime,
+    bool clearDueDate = false,
+    bool clearDueTime = false,
     double? targetAmount,
     String? targetUnit,
     int? doneAt,
@@ -1199,12 +1208,18 @@ class Todo {
     int? sortOrder,
     List<int>? linkedActivityIds,
   }) {
+    final nextDueDate = clearDueDate ? null : (dueDate ?? this.dueDate);
+    // Saat tarihsiz olamaz: tarih kaldırıldığında saat de temizlenir.
+    final nextDueTime = (clearDueDate || clearDueTime || nextDueDate == null || nextDueDate.isEmpty)
+        ? null
+        : (dueTime ?? this.dueTime);
     return Todo(
       id: id ?? this.id,
       title: title ?? this.title,
       note: note ?? this.note,
       createdAt: createdAt ?? this.createdAt,
-      dueDate: dueDate ?? this.dueDate,
+      dueDate: nextDueDate,
+      dueTime: nextDueTime,
       targetAmount: targetAmount ?? this.targetAmount,
       targetUnit: targetUnit ?? this.targetUnit,
       doneAt: doneAt ?? this.doneAt,
@@ -1213,6 +1228,22 @@ class Todo {
       linkedActivityIds: linkedActivityIds ?? List.from(this.linkedActivityIds),
     );
   }
+}
+
+/// Açık yapılacakları önce güne, aynı günde saatine (saatliler önce),
+/// eşitlikte eklenme sırasına göre karşılaştırır.
+int compareTodosBySchedule(Todo a, Todo b) {
+  final dateCmp = (a.dueDate ?? '').compareTo(b.dueDate ?? '');
+  if (dateCmp != 0) return dateCmp;
+  final aTime = (a.dueTime != null && a.dueTime!.trim().isNotEmpty) ? a.dueTime!.trim() : null;
+  final bTime = (b.dueTime != null && b.dueTime!.trim().isNotEmpty) ? b.dueTime!.trim() : null;
+  if (aTime != null && bTime == null) return -1;
+  if (aTime == null && bTime != null) return 1;
+  if (aTime != null && bTime != null) {
+    final timeCmp = aTime.compareTo(bTime);
+    if (timeCmp != 0) return timeCmp;
+  }
+  return a.createdAt.compareTo(b.createdAt);
 }
 
 /// Yapılacağın hesaplanan ilerleme ve tamamlanma durumu.

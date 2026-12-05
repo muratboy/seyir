@@ -21,6 +21,7 @@ internal data class TodoWidgetItem(
     val id: Int,
     val title: String,
     val due: String,
+    val dueTime: String,
     val overdue: Boolean,
     val linked: Boolean,
     val sub: String
@@ -65,6 +66,7 @@ class TodoRemoteViewsFactory(
                         id = obj.getInt("id"),
                         title = obj.getString("t"),
                         due = obj.optString("due", ""),
+                        dueTime = obj.optString("dueTime", ""),
                         overdue = obj.optBoolean("overdue", false),
                         linked = obj.optBoolean("linked", false),
                         sub = obj.optString("sub", "")
@@ -97,7 +99,12 @@ class TodoRemoteViewsFactory(
         val todayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val todayStr = todayFormat.format(Date())
 
-        val (dueText, isOverdue) = formatTodoDue(item.due, todayStr, locale, isTr)
+        val (dueDateText, isOverdue) = formatTodoDue(item.due, todayStr, locale, isTr)
+        val dueText = if (dueDateText.isNotEmpty() && item.dueTime.isNotEmpty()) {
+            "$dueDateText ${item.dueTime}"
+        } else {
+            dueDateText
+        }
 
         val fullSub = when {
             item.sub.isNotEmpty() && dueText.isNotEmpty() -> "${item.sub} · $dueText"

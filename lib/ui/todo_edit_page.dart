@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -6,6 +8,7 @@ import '../data/store.dart';
 import '../logic/format.dart';
 import '../logic/l10n.dart';
 import '../logic/text_match.dart';
+import '../services/notification_service.dart';
 import 'app_font.dart';
 import 'common.dart';
 
@@ -25,6 +28,7 @@ class _TodoEditPageState extends State<TodoEditPage> {
   late TextEditingController _amountController;
 
   DateTime? _dueDate;
+  TimeOfDay? _dueTime;
   late List<int> _linkedActivityIds;
   String? _targetUnit;
 
@@ -39,6 +43,10 @@ class _TodoEditPageState extends State<TodoEditPage> {
     _dueDate = widget.todo.dueDate != null && widget.todo.dueDate!.isNotEmpty
         ? DateTime.tryParse(widget.todo.dueDate!)
         : null;
+    final parsedTime = parseDueTime(widget.todo.dueTime);
+    _dueTime = (_dueDate != null && parsedTime != null)
+        ? TimeOfDay(hour: parsedTime.hour, minute: parsedTime.minute)
+        : null;
     _linkedActivityIds = List.from(widget.todo.linkedActivityIds);
     _targetUnit = widget.todo.targetUnit ??
         (_linkedActivityIds.isNotEmpty ? store.activityBaseUnit(_linkedActivityIds.first) : null);
@@ -52,6 +60,16 @@ class _TodoEditPageState extends State<TodoEditPage> {
     super.dispose();
   }
 
+  Future<void> _pickDueTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _dueTime ?? const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _dueTime = picked);
+    unawaited(NotificationService.ensureTodoReminderPermission());
+  }
+
   Future<void> _save() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) return;
@@ -60,11 +78,17 @@ class _TodoEditPageState extends State<TodoEditPage> {
     final amountText = _amountController.text.trim();
     final targetAmount = amountText.isNotEmpty ? parseNum(amountText) : null;
     final dueDateStr = _dueDate != null ? DateFormat('yyyy-MM-dd').format(_dueDate!) : null;
+    final dueTimeStr = (dueDateStr != null && _dueTime != null)
+        ? formatDueTime(_dueTime!.hour, _dueTime!.minute)
+        : null;
 
     final updated = widget.todo.copyWith(
       title: title,
       note: note.isNotEmpty ? note : null,
       dueDate: dueDateStr,
+      dueTime: dueTimeStr,
+      clearDueDate: dueDateStr == null,
+      clearDueTime: dueTimeStr == null,
       targetAmount: targetAmount,
       targetUnit: _targetUnit,
     );
@@ -143,45 +167,87 @@ class _TodoEditPageState extends State<TodoEditPage> {
                 ),
                 const SizedBox(height: 14),
 
-                // Son Gün (Tarih Seçici)
+                // Son Gün ve isteğe bağlı Saat (Hatırlatma)
                 Card(
                   elevation: 0,
                   color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  child: ListTile(
-                    leading: const Icon(Icons.event_outlined),
-                    title: Text(s.isTr ? 'Son Gün' : 'Due Date'),
-                    subtitle: Text(
-                      _dueDate != null
-                          ? DateFormat.yMMMMd(s.isTr ? 'tr_TR' : 'en_US').format(_dueDate!)
-                          : (s.isTr ? 'Tarihsiz' : 'No date'),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_dueDate != null)
-                          IconButton(
-                            icon: const Icon(Icons.clear, size: 20),
-                            onPressed: () => setState(() => _dueDate = null),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.event_outlined),
+                        title: Text(s.isTr ? 'Son Gün' : 'Due Date'),
+                        subtitle: Text(
+                          _dueDate != null
+                              ? DateFormat.yMMMMd(s.isTr ? 'tr_TR' : 'en_US').format(_dueDate!)
+                              : (s.isTr ? 'Tarihsiz' : 'No date'),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_dueDate != null)
+                              IconButton(
+                                key: const Key('todo-edit-date-clear'),
+                                icon: const Icon(Icons.clear, size: 20),
+                                onPressed: () => setState(() {
+                                  _dueDate = null;
+                                  _dueTime = null;
+                                }),
+                              ),
+                            IconButton(
+                              key: const Key('todo-edit-date-pick'),
+                              icon: const Icon(Icons.calendar_today_rounded, size: 20),
+                              onPressed: () async {
+                                final now = DateTime.now();
+                                final picked = await showDatePicker(
+                                  context: context,
+                                  initialDate: _dueDate ?? now,
+                                  firstDate: now.subtract(const Duration(days: 365)),
+                                  lastDate: now.add(const Duration(days: 365 * 3)),
+                                );
+                                if (!mounted) return;
+                                if (picked != null) {
+                                  setState(() => _dueDate = picked);
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_dueDate != null) ...[
+                        const Divider(height: 1),
+                        ListTile(
+                          key: const Key('todo-edit-time-tile'),
+                          leading: const Icon(Icons.access_time_outlined),
+                          title: Text(s.isTr ? 'Saat' : 'Time'),
+                          subtitle: Text(
+                            _dueTime != null
+                                ? formatDueTime(_dueTime!.hour, _dueTime!.minute)
+                                : (s.isTr ? 'Saat ekle' : 'Add time'),
                           ),
-                        IconButton(
-                          icon: const Icon(Icons.calendar_today_rounded, size: 20),
-                          onPressed: () async {
-                            final now = DateTime.now();
-                            final picked = await showDatePicker(
-                              context: context,
-                              initialDate: _dueDate ?? now,
-                              firstDate: now.subtract(const Duration(days: 365)),
-                              lastDate: now.add(const Duration(days: 365 * 3)),
-                            );
-                            if (!mounted) return;
-                            if (picked != null) {
-                              setState(() => _dueDate = picked);
-                            }
-                          },
+                          onTap: _pickDueTime,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_dueTime != null)
+                                IconButton(
+                                  key: const Key('todo-edit-time-clear'),
+                                  tooltip: s.isTr ? 'Saati kaldır' : 'Remove time',
+                                  icon: const Icon(Icons.clear, size: 20),
+                                  onPressed: () => setState(() => _dueTime = null),
+                                ),
+                              IconButton(
+                                key: const Key('todo-edit-time-pick'),
+                                tooltip: s.isTr ? 'Saat seç' : 'Pick time',
+                                icon: const Icon(Icons.schedule_rounded, size: 20),
+                                onPressed: _pickDueTime,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 16),

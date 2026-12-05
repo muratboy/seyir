@@ -209,6 +209,7 @@ class AppStore extends ChangeNotifier {
   bool timerSoundEnabled = true;
   bool timerAutoSaveCompleted = true;
   bool persistentQuickLogEnabled = false;
+  bool todoRemindersEnabled = true;
 
   bool stepTrackerEnabled = false;
   int stepDailyGoal = 10000;
@@ -308,6 +309,9 @@ class AppStore extends ChangeNotifier {
     activeTimers.clear();
     activityReminders.clear();
     routines.clear();
+    todos.clear();
+    todoRemindersEnabled = true;
+    NotificationService.cancelPendingTodoSync();
     llmProvider = 'gemini';
     llmApiKey = '';
     llmModel = '';
@@ -373,6 +377,7 @@ class AppStore extends ChangeNotifier {
     timerSoundEnabled = settingsMap['reminder_timer_sound'] != 'false';
     timerAutoSaveCompleted = settingsMap['timer_auto_save_completed'] != 'false';
     persistentQuickLogEnabled = settingsMap['persistent_quick_log_enabled'] == 'true';
+    todoRemindersEnabled = settingsMap['todo_reminders_enabled'] != 'false';
 
     stepTrackerEnabled = settingsMap['step_tracker_enabled'] == 'true';
     stepDailyGoal = int.tryParse(settingsMap['step_daily_goal'] ?? '10000') ?? 10000;
@@ -551,6 +556,7 @@ class AppStore extends ChangeNotifier {
       }
     }
     unawaited(NotificationService.scheduleReminders(this));
+    unawaited(NotificationService.syncTodoReminders(this));
     if (persistentQuickLogEnabled) {
       unawaited(NotificationService.updatePersistentQuickLogNotification(this));
     }
@@ -594,6 +600,7 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
     // Planlanmış hatırlatıcılar ve süren sayaç bildirimi yeni dilde yeniden yazılır.
     unawaited(NotificationService.scheduleReminders(this));
+    unawaited(NotificationService.syncTodoReminders(this));
     await NotificationService.updateTimerNotification(activeTimers, activities);
   }
 
@@ -656,6 +663,18 @@ class AppStore extends ChangeNotifier {
       await NotificationService.cancelPersistentQuickLogNotification();
     }
     notifyListeners();
+  }
+
+  Future<void> setTodoRemindersEnabled(bool enabled) async {
+    todoRemindersEnabled = enabled;
+    final d = await db;
+    await d.insert(
+      'settings',
+      {'key': 'todo_reminders_enabled', 'value': enabled.toString()},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    notifyListeners();
+    await NotificationService.syncTodoReminders(this);
   }
 
   /// Kendi Yapay Zekâ Anahtarını (BYOK) yapılandırır.
@@ -1062,6 +1081,7 @@ class AppStore extends ChangeNotifier {
     _habitStreakCache.clear();
     _goalStreakCache.clear();
     _rebuildStats();
+    NotificationService.scheduleTodoRemindersSync(this);
     notifyListeners();
   }
 
@@ -1881,6 +1901,9 @@ class AppStore extends ChangeNotifier {
 
       for (final tInput in todos) {
         final dueStr = tInput.dueDate != null ? DateFormat('yyyy-MM-dd').format(tInput.dueDate!) : null;
+        final dueTimeStr = (dueStr != null && tInput.dueTime != null && tInput.dueTime!.trim().isNotEmpty)
+            ? tInput.dueTime!.trim()
+            : null;
         final actIds = tInput.linkedActivityId != null ? [tInput.linkedActivityId!] : <int>[];
         String? targetUnit = tInput.targetUnit;
         if (tInput.targetAmount != null && (targetUnit == null || targetUnit.isEmpty)) {
@@ -1892,6 +1915,7 @@ class AppStore extends ChangeNotifier {
           id: 0,
           title: tInput.title,
           dueDate: dueStr,
+          dueTime: dueTimeStr,
           targetAmount: tInput.targetAmount,
           targetUnit: targetUnit,
           createdAt: DateTime.now().millisecondsSinceEpoch,
@@ -4310,6 +4334,7 @@ class AppStore extends ChangeNotifier {
     await load();
     try {
       await NotificationService.scheduleReminders(this);
+      await NotificationService.syncTodoReminders(this);
     } catch (_) {}
   }
 
@@ -5272,6 +5297,10 @@ bool isTargetReached(double current, double target, {double epsilon = 1e-9}) =>
   Future<Todo> createTodo(Todo todo, {List<int>? activityIds}) async {
     final d = await db;
     if (activityIds != null) todo.linkedActivityIds = List.from(activityIds);
+    // Saat tarihsiz olamaz.
+    if (todo.dueDate == null || todo.dueDate!.isEmpty) {
+      todo.dueTime = null;
+    }
     if (todo.targetAmount != null && (todo.targetUnit == null || todo.targetUnit!.isEmpty)) {
       final firstActId = todo.linkedActivityIds.firstOrNull;
       Unit? titleUnit;
@@ -5302,6 +5331,10 @@ bool isTargetReached(double current, double target, {double epsilon = 1e-9}) =>
   Future<void> updateTodo(Todo todo, {List<int>? activityIds}) async {
     final d = await db;
     if (activityIds != null) todo.linkedActivityIds = List.from(activityIds);
+    // Saat tarihsiz olamaz.
+    if (todo.dueDate == null || todo.dueDate!.isEmpty) {
+      todo.dueTime = null;
+    }
     await d.update('todos', todo.toMap(), where: 'id = ?', whereArgs: [todo.id]);
     await d.delete('todo_links', where: 'todo_id = ?', whereArgs: [todo.id]);
     for (final actId in todo.linkedActivityIds) {
@@ -5435,15 +5468,9 @@ bool isTargetReached(double current, double target, {double epsilon = 1e-9}) =>
       }
     }
 
-    overdue.sort((a, b) {
-      final c = (a.dueDate ?? '').compareTo(b.dueDate ?? '');
-      return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
-    });
-    today.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    upcoming.sort((a, b) {
-      final c = (a.dueDate ?? '').compareTo(b.dueDate ?? '');
-      return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
-    });
+    overdue.sort(compareTodosBySchedule);
+    today.sort(compareTodosBySchedule);
+    upcoming.sort(compareTodosBySchedule);
     dateless.sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
     final sorted = [...overdue, ...today, ...upcoming, ...dateless];
@@ -5466,6 +5493,7 @@ bool isTargetReached(double current, double target, {double epsilon = 1e-9}) =>
         'id': t.id,
         't': t.title,
         'due': t.dueDate ?? '',
+        'dueTime': t.dueTime ?? '',
         'overdue': isOverdue,
         'linked': t.isLinked,
         'sub': sub,
